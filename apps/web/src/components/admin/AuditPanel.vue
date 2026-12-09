@@ -86,6 +86,15 @@ const allBlocksOk = () => blocks.value.every((b) => blockChecks.value[b.index] =
 /** Entries recording a Site Admin approving their own request (design §10.2), highlighted in the table. */
 const selfApproved = (e: LedgerEntry) => selfApprovalOf(e.payload) !== null;
 const selfApprovedShown = computed(() => entries.value.filter(selfApproved).map((e) => e.seq));
+/** How many requests the Site Admin who made them approved (the api lists the last 100), whatever page is loaded. */
+const selfApprovedRequests = ref(0);
+async function loadSelfApproved() {
+  try {
+    selfApprovedRequests.value = (await api<unknown[]>('GET', '/v1/admin/approvals/self-approved')).length;
+  } catch {
+    // Not one of the roles that see two-person requests: the table's marks still show.
+  }
+}
 
 async function verify() {
   verifying.value = true;
@@ -96,7 +105,7 @@ async function verify() {
   }).finally(() => (verifying.value = false));
 }
 
-onMounted(() => Promise.all([load(), loadBlocks()]));
+onMounted(() => Promise.all([load(), loadBlocks(), loadSelfApproved()]));
 </script>
 
 <template>
@@ -175,13 +184,21 @@ onMounted(() => Promise.all([load(), loadBlocks()]));
       <q-card-section v-else class="text-grey-7">No blocks yet.</q-card-section>
     </q-card>
 
-    <q-banner v-if="selfApprovedShown.length" class="bg-orange-2 text-black" rounded role="note">
+    <q-banner v-if="selfApprovedShown.length || selfApprovedRequests" class="bg-orange-2 text-black" rounded role="note">
       <template #avatar><q-icon name="warning" color="deep-orange-10" aria-hidden="true" /></template>
-      <div class="text-weight-medium">
-        {{ selfApprovedShown.length === 1 ? 'Entry' : 'Entries' }} {{ selfApprovedShown.join(', ') }}
-        {{ selfApprovedShown.length === 1 ? 'records' : 'record' }} a Site Admin approving their own request
+      <div v-if="selfApprovedRequests" class="text-weight-medium">
+        {{ selfApprovedRequests >= 100 ? '100 or more' : selfApprovedRequests }}
+        {{ selfApprovedRequests === 1 ? 'two-person request was' : 'two-person requests were' }} approved by the Site Admin who
+        requested {{ selfApprovedRequests === 1 ? 'it' : 'them' }}
       </div>
-      <div class="text-body2">{{ SELF_APPROVAL_PUBLIC_WARNING }} They are marked “self-approved” below.</div>
+      <div v-if="selfApprovedShown.length" :class="selfApprovedRequests ? 'text-body2' : 'text-weight-medium'">
+        {{ selfApprovedShown.length === 1 ? 'Entry' : 'Entries' }} {{ selfApprovedShown.join(', ') }}
+        {{ selfApprovedShown.length === 1 ? 'records' : 'record' }} a Site Admin approving their own request.
+      </div>
+      <div class="text-body2">
+        {{ SELF_APPROVAL_PUBLIC_WARNING }} Their entries are marked “self-approved” below (“Load more” reaches later
+        ones), and Admin › Approvals lists the requests.
+      </div>
     </q-banner>
 
     <q-markup-table flat bordered dense>
@@ -198,7 +215,7 @@ onMounted(() => Promise.all([load(), loadBlocks()]));
         </tr>
       </thead>
       <tbody>
-        <tr v-for="e in entries" :key="e.seq" :class="{ 'bg-orange-1': selfApproved(e) }">
+        <tr v-for="e in entries" :key="e.seq" :class="{ 'ustp-self-approved': selfApproved(e) }">
           <td>{{ e.seq }}</td>
           <td>{{ new Date(e.at).toLocaleString() }}</td>
           <td>

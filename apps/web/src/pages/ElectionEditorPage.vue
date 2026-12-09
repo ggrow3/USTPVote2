@@ -422,13 +422,13 @@ onMounted(load);
         <q-card v-if="detail.pending.length" flat bordered>
           <q-card-section><h2 class="text-subtitle1">Waiting for a decision</h2></q-card-section>
           <q-list separator>
-            <q-item v-for="r in detail.pending" :key="r.id" :class="{ 'bg-orange-1': isMine(r) && canDecide(r) }">
+            <q-item v-for="r in detail.pending" :key="r.id" :class="{ 'ustp-self-approved': isMine(r) && canDecide(r) }">
               <q-item-section>
                 <q-item-label>{{ describeRequest(r) }}</q-item-label>
                 <q-item-label caption>
                   Requested {{ new Date(r.requestedAt).toLocaleString() }} · “{{ r.reason }}” · needs {{ aRole(r.approverRole) }}
                 </q-item-label>
-                <q-item-label v-if="isMine(r) && canDecide(r)" caption class="text-deep-orange-10 row no-wrap items-start q-gutter-xs">
+                <q-item-label v-if="isMine(r) && canDecide(r)" caption class="ustp-self-approved__note row no-wrap items-start q-gutter-xs">
                   <q-icon name="warning" size="16px" class="q-mt-xs" aria-hidden="true" /><span>{{ OWN_REQUEST_NOTE }}</span>
                 </q-item-label>
               </q-item-section>

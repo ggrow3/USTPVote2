@@ -413,14 +413,14 @@ const summary = computed(() => {
               </div>
             </q-card-section>
             <q-list dense class="q-pb-sm">
-              <q-item v-for="s in check.steps" :key="s.label" :class="{ 'bg-orange-1': s.warning }">
+              <q-item v-for="s in check.steps" :key="s.label" :class="{ 'ustp-self-approved': s.warning }">
                 <q-item-section avatar>
                   <q-icon :name="STEP_ICON(s).name" :color="STEP_ICON(s).color" :aria-label="STEP_ICON(s).label" />
                 </q-item-section>
                 <q-item-section>
                   <q-item-label>{{ s.label }}</q-item-label>
                   <q-item-label v-if="s.detail" caption class="ustp-break">{{ s.detail }}</q-item-label>
-                  <q-item-label v-if="s.warning" caption class="text-deep-orange-10">Warning: {{ s.warning }}</q-item-label>
+                  <q-item-label v-if="s.warning" caption class="ustp-self-approved__note">Warning: {{ s.warning }}</q-item-label>
                 </q-item-section>
               </q-item>
             </q-list>

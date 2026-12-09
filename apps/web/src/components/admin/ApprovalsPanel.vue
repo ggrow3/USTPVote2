@@ -59,7 +59,7 @@ onMounted(load);
     <div v-if="listState === 'failed'" class="text-grey-7">Could not load requests.</div>
     <div v-else-if="listState === 'ready' && !pending.length" class="text-grey-7">Nothing waiting for a decision.</div>
     <q-list v-else bordered separator>
-      <q-item v-for="r in pending" :key="r.id" :class="{ 'bg-orange-1': ownDecidable(r) }">
+      <q-item v-for="r in pending" :key="r.id" :class="{ 'ustp-self-approved': ownDecidable(r) }">
         <q-item-section>
           <q-item-label>
             {{ describe(r) }} for <code>{{ r.subject }}</code>
@@ -72,7 +72,7 @@ onMounted(load);
             {{ new Date(r.expiresAt).toLocaleDateString() }}
           </q-item-label>
           <q-item-label class="q-mt-xs">“{{ r.reason }}”</q-item-label>
-          <q-item-label v-if="ownDecidable(r)" caption class="text-deep-orange-10 row no-wrap items-start q-gutter-xs">
+          <q-item-label v-if="ownDecidable(r)" caption class="ustp-self-approved__note row no-wrap items-start q-gutter-xs">
             <q-icon name="warning" size="16px" class="q-mt-xs" aria-hidden="true" /><span>{{ OWN_REQUEST_NOTE }}</span>
           </q-item-label>
           <q-item-label v-else-if="blocker(r)" caption class="text-deep-orange-10">{{ blocker(r) }}</q-item-label>

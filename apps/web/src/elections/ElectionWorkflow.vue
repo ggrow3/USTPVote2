@@ -181,7 +181,7 @@ const ICONS: Record<StepStatus, string | null> = {
                   <div
                     v-for="s in selfApprovedAt(step)"
                     :key="s.approvalId"
-                    class="text-caption text-deep-orange-10 row no-wrap items-start q-gutter-xs"
+                    class="text-caption ustp-self-approved__note row no-wrap items-start q-gutter-xs"
                   >
                     <q-icon name="warning" size="14px" class="q-mt-xs" aria-hidden="true" />
                     <span>Warning: approved by the Site Admin who requested it, {{ new Date(s.approvedAt).toLocaleString() }} (ledger entry {{ s.ledgerSeq }}).</span>

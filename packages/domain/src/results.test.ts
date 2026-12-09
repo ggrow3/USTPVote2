@@ -271,7 +271,7 @@ describe('the results check', async () => {
     const entry = (seq: number, type: 'results.computed' | 'results.certified', payload: Record<string, unknown>): PublicLedgerEntry => {
       const body = { v: 1 as const, seq, type, at: AT, actor: 'site1', subject: 'e1', payload, prevHash: GENESIS_HASH };
       return {
-        entry: { ...body, hash: recordHash(body) },
+        entry: { ...body, hash: recordHash(body as { readonly hash?: unknown }) },
         block: { index: 1, merkleRoot: 'a', signature: { keyVersion: 'none' } } as unknown as LedgerBlockRecord,
         proof: { leafIndex: 0, treeSize: 1, path: [], root: 'b' },
       };
