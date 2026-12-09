@@ -23,6 +23,11 @@ const CARDS: Readonly<Record<string, LinkCard>> = {
       { label: 'Proposal 1: Adopt the platform', value: 'Passed', share: 0.81, highlight: true },
     ],
   },
+  selfCertified: {
+    kicker: 'Rehearsal · Election results · Certified without an Auditor',
+    title: 'Officer election 2026',
+    bars: [{ label: 'Proposal 1: Adopt the platform', value: 'Passed · 75%', share: 0.75, highlight: true }],
+  },
   long: {
     kicker: 'A very long kicker that goes on and on and on past the edge of the card for sure',
     title: 'Ünïcödé, “quotes”, łódź and 😀 emoji in a title so long that it has to wrap onto more lines than fit, then be cut short with an ellipsis at the end',

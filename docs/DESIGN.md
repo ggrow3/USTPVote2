@@ -4198,8 +4198,10 @@ In the table, a Site Admin counts as each requester and as the approver, and may
   approved so; Admin › Audit ledger has a banner and marks those entries "self-approved"; the public results page's
   certified banner says "by the Site Admin who requested it, without an independent Auditor", a printable warning
   banner names the steps, the synopsis's Status (results page, Word file and MCP) says "by the Site Admin who requested
-  it, without an independent Auditor" (`ResultsSynopsis.selfCertified`), the Word file adds the warning, and "How these
-  results were checked" shows their steps with a warning icon and text (§9);
+  it, without an independent Auditor" (`ResultsSynopsis.selfCertified`), the Word file adds the warning, the results
+  page's link preview (§15, "Link previews") says "Certified without an Auditor" on its card and in its description and
+  adds a sentence for any other step approved so, and "How these results were checked" shows their steps with a
+  warning icon and text (§9);
   `ustp-verify` and the MCP server's `get_audit_report` report a `[WARN]` finding for each and end "VERIFIED WITH
   WARNINGS" (§16), and `get_election_status` and `get_results` give `selfApprovals` (§3.4); the home page's approvals
   card counts one's own ("N requests waiting for your decision (K your own)").
