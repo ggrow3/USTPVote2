@@ -5,6 +5,7 @@ import {
   type ElectionDefinition,
   type ElectionPackage,
   type ElectionPackageInput,
+  type ElectionSelfApproval,
   type ElectionState,
   type ResultsRecord,
 } from 'ustp-domain';
@@ -21,6 +22,7 @@ export async function downloadElectionDocx(input: {
   readonly state: ElectionState;
   readonly proposals: readonly ProposalText[];
   readonly results: ResultsRecord | null;
+  readonly selfApprovals?: readonly ElectionSelfApproval[];
 }): Promise<void> {
   const { electionDocxBytes, electionDocxFileName } = await import('./election-docx.js');
   const exportedAt = new Date();

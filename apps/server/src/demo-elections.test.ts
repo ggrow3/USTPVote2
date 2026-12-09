@@ -97,10 +97,12 @@ describe('the demo election endpoint', () => {
 
   it('builds the election as the Test Election Admin and approves it as the Test Auditor, the System Admin their operator', async () => {
     const { service, elections, approvals } = demos();
-    const result = await service.create(ctx(), { seed: 'fixed', votingMinutes: 30, opens: 'soon', secrecy: 'open' });
+    // One context: a second ctx() a second later would carry another authTime.
+    const sa = ctx();
+    const result = await service.create(sa, { seed: 'fixed', votingMinutes: 30, opens: 'soon', secrecy: 'open' });
     expect(result).toEqual({ seed: 'fixed', election: { election: { electionId: 'e1', state: 'scheduled' } } });
 
-    const as = (accountId: string, role: string) => expect.objectContaining({ accountId, roles: [role], operator: 'sa', principal: ctx().principal });
+    const as = (accountId: string, role: string) => expect.objectContaining({ accountId, roles: [role], operator: 'sa', principal: sa.principal });
     const [[admin, pkg]] = elections.importPackage.mock.calls as unknown as [[RequestContext, { title: string; secrecy: string; window: object }]];
     expect(admin).toEqual(as('tea', 'election_admin'));
     expect(pkg.title).toMatch(/^\[Demo\] /);

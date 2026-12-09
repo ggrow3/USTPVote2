@@ -92,7 +92,9 @@ onMounted(async () => {
 const view = ref<'synopsis' | 'full'>('synopsis');
 const resultsUrl = `${window.location.origin}/results/${encodeURIComponent(electionId)}`;
 const synopsis = computed(() =>
-  results.value && record.value ? resultsSynopsis({ results: results.value, definition: record.value.definition }) : null,
+  results.value && record.value
+    ? resultsSynopsis({ results: results.value, definition: record.value.definition, selfApprovals: record.value.election.selfApprovals })
+    : null,
 );
 
 /**
@@ -171,7 +173,13 @@ async function downloadWord() {
   exporting.value = true;
   try {
     const { definition, election } = record.value;
-    await downloadElectionDocx({ definition, state: election.state, proposals: await proposalTexts(), results: results.value });
+    await downloadElectionDocx({
+      definition,
+      state: election.state,
+      proposals: await proposalTexts(),
+      results: results.value,
+      selfApprovals: election.selfApprovals,
+    });
   } catch (e) {
     $q.notify({ type: 'negative', message: errorMessage(e) });
   } finally {

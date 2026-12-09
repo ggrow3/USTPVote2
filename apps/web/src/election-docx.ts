@@ -19,11 +19,14 @@ import {
   definitionHash,
   proposalContentHash,
   resultsSynopsis,
+  SELF_APPROVAL_PUBLIC_WARNING,
+  selfApprovedStepsText,
   splitLines,
   type BylawsAmendment,
   type ContestOutcome,
   type ContestSynopsis,
   type ElectionDefinition,
+  type ElectionSelfApproval,
   type ElectionState,
   type ResultsRecord,
   type ResultsSynopsis,
@@ -38,6 +41,7 @@ import {
   outcomeLabel,
   quorumText,
   share,
+  statusText,
   synopsisFacts,
   tallyText,
   yesShareText,
@@ -72,6 +76,8 @@ export interface ElectionDocxInput {
   readonly proposals: readonly ProposalText[];
   /** The published results, for a ballot-and-results document; null for the ballot alone. */
   readonly results: ResultsRecord | null;
+  /** Steps the Site Admin who requested them approved themselves (design §10.2), from the election record. */
+  readonly selfApprovals?: readonly ElectionSelfApproval[];
   /** Where the web app is served, e.g. `https://vote.example.org`; the links start with it. */
   readonly origin: string;
   readonly exportedAt: Date;
@@ -373,7 +379,7 @@ export function electionDocument(input: ElectionDocxInput): Document {
   // With results, the synopsis comes first and the ballot's overview moves under its heading.
   const ballotHeading = heading('Ballot', HeadingLevel.HEADING_1);
   const opening = results
-    ? [title, ...synopsisBlocks(resultsSynopsis({ results, definition: def }), when), ballotHeading, ...overview]
+    ? [title, ...synopsisBlocks(resultsSynopsis({ results, definition: def, selfApprovals: input.selfApprovals }), when), ballotHeading, ...overview]
     : [title, ...overview, ballotHeading];
 
   const counted = results
@@ -384,12 +390,22 @@ export function electionDocument(input: ElectionDocxInput): Document {
             new TextRun({
               text:
                 results.status === 'certified'
-                  ? `Certified${results.certifiedAt ? ` ${when(results.certifiedAt)}` : ''} by an Election Admin and an Auditor.`
+                  ? `${statusText({ status: results.status, certifiedAt: results.certifiedAt ?? null, selfCertified: !!input.selfApprovals?.some((s) => s.action === 'election.certify') }, when)}.`
                   : 'Provisional: these results are signed and in the audit ledger, but not yet certified.',
               bold: true,
             }),
           ],
         }),
+        ...(input.selfApprovals?.length
+          ? [
+              new Paragraph({
+                children: [
+                  new TextRun({ text: 'Warning: approved by the person who requested it, a Site Admin: ', bold: true }),
+                  new TextRun(`${selfApprovedStepsText(input.selfApprovals)}. ${SELF_APPROVAL_PUBLIC_WARNING}`),
+                ],
+              }),
+            ]
+          : []),
         new Paragraph(
           `${results.bundle.participationCount} of ${results.bundle.roll.count} on the roll voted. Counted ${when(results.computedAt)}.`,
         ),

@@ -181,7 +181,7 @@ export class ElectionReports {
     const head = { electionId: election.electionId, title: election.title, state: election.state, rehearsal: isRehearsalRoll(roll?.criteria) };
     const results = record.results ? await this.api.results(election.electionId) : null;
     if (results) {
-      const synopsis = resultsSynopsis({ results, definition: record.definition });
+      const synopsis = resultsSynopsis({ results, definition: record.definition, selfApprovals: record.election.selfApprovals });
       return {
         ...head,
         rollSize,
@@ -243,7 +243,7 @@ export class ElectionReports {
     }
     const results = await this.api.results(electionId);
     if (!results) return notYet;
-    const synopsis = resultsSynopsis({ results, definition: record.definition });
+    const synopsis = resultsSynopsis({ results, definition: record.definition, selfApprovals: record.election.selfApprovals });
     return {
       electionId,
       published: true,
