@@ -77,27 +77,46 @@ describe('the walkthroughs', () => {
     }
   });
 
-  // Nobody decides their own requests (design §10.2), so rehearsing alone needs the Test Auditor at each of these.
-  it('say when to act as the Test Auditor at every step that waits on an approval, and how to switch back', () => {
-    const waiting = ['roll', 'approvals', 'schedule', 'open', 'certify'];
-    for (const id of ['election_admin', 'site_admin'] as const) {
-      for (const stepId of waiting) {
-        const rehearse = TOURS[id].steps.find((s) => s.id === stepId)?.rehearse?.join(' ') ?? '';
-        expect(rehearse, `${id} ${stepId}`).toContain('Test Auditor');
-        expect(rehearse, `${id} ${stepId}`).toMatch(/“Act as”|“Switch persona”/);
-        expect(rehearse, `${id} ${stepId}`).toContain('“Approve”');
-        expect(rehearse, `${id} ${stepId}`).toMatch(/“Stop acting”|switch back/);
-        // A persona has no login, so an approval's fresh sign-in is the person's own (APPROVAL_MAX_AUTH_AGE_SECONDS).
-        expect(rehearse, `${id} ${stepId}`).toMatch(/“Confirm it is you”|confirm it is you with your own sign-in/);
-      }
+  const WAITING = ['roll', 'approvals', 'schedule', 'open', 'certify'];
+
+  // An Election Admin never decides their own requests (design §10.2), so rehearsing alone needs the Test Auditor here.
+  it('say when an Election Admin acts as the Test Auditor at every step that waits on an approval, and how to switch back', () => {
+    for (const stepId of WAITING) {
+      const rehearse = TOURS.election_admin.steps.find((s) => s.id === stepId)?.rehearse?.join(' ') ?? '';
+      expect(rehearse, stepId).toContain('Test Auditor');
+      expect(rehearse, stepId).toMatch(/“Act as”|“Switch persona”/);
+      expect(rehearse, stepId).toContain('“Approve”');
+      expect(rehearse, stepId).toMatch(/“Stop acting”|switch back/i);
+      // A persona has no login, so an approval's fresh sign-in is the person's own (APPROVAL_MAX_AUTH_AGE_SECONDS).
+      expect(rehearse, stepId).toMatch(/“Confirm it is you”|confirm it is you with your own sign-in/);
     }
-    // A Site Admin makes the requests as themselves, so starts acting from Admin › Testing and stops with the yellow bar.
-    for (const stepId of waiting) {
-      const rehearse = TOURS.site_admin.steps.find((s) => s.id === stepId)!.rehearse!.join(' ');
-      expect(rehearse, stepId).toContain('Admin › Testing');
-      expect(rehearse, stepId).toContain('“Stop acting”');
+  });
+
+  // A Site Admin approves their own requests after a warning (design §10.2): no Test Auditor, and never hidden.
+  it('tell a Site Admin to approve their own requests after the warning, with no Test Auditor, and what the record shows', () => {
+    const textOf = (s: TourStep) => [s.about, ...s.todo, ...(s.notes ?? [])].join(' ');
+    for (const stepId of WAITING) {
+      const s = TOURS.site_admin.steps.find((x) => x.id === stepId)!;
+      expect((s.rehearse ?? []).join(' '), stepId).not.toContain('Test Auditor');
+      expect(textOf(s), stepId).toMatch(/approve it yourself|approve your own/i);
+      // Someone else approving is still the better way, and the walkthrough says so.
+      expect(textOf(s), stepId).toMatch(/an Auditor or another Site Admin|someone else/);
     }
-    // The testing tools are where a Site Admin's walkthrough sends them, so Site Admins are shown them by default.
+    for (const stepId of ['approvals', 'schedule', 'open', 'certify']) {
+      const text = textOf(TOURS.site_admin.steps.find((x) => x.id === stepId)!);
+      expect(text, stepId).toContain('“Approve your own request?”');
+      expect(text, stepId).toContain('“Approve anyway”');
+    }
+    const all = TOURS.site_admin.steps.map(textOf).join(' ');
+    expect(all).toContain('not recommended');
+    expect(all).toContain('“self-approved”');
+    expect(all).toContain('“Where this election is”');
+    // Test voters still need a persona: the switch stays where it is needed, to vote.
+    const open = TOURS.site_admin.steps.find((s) => s.id === 'open')!.rehearse!.join(' ');
+    expect(open).toContain('Test Voter');
+    expect(open).toContain('“Act as”');
+    expect(open).toContain('“Stop acting”');
+    // The testing tools are where a Site Admin's walkthrough sends them for test voters, so Site Admins are shown them.
     expect(DEFAULT_NAVIGATION.sections.site_admin.testing).toBe(true);
   });
 

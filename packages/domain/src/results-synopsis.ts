@@ -1,5 +1,5 @@
 import type { ProposalContest, Ratio, Threshold } from 'ustp-tally';
-import { definitionHash, type ElectionDefinition } from './elections.js';
+import { definitionHash, type ElectionDefinition, type ElectionSelfApproval } from './elections.js';
 import type { ResultsRecord } from './results.js';
 
 /**
@@ -86,6 +86,8 @@ export interface ResultsSynopsis {
   readonly status: ResultsRecord['status'];
   readonly computedAt: string;
   readonly certifiedAt: string | null;
+  /** Certified by the Site Admin who requested it, with no independent Auditor (design §10.2). */
+  readonly selfCertified: boolean;
   /** Ballots cast of the frozen roll. */
   readonly turnout: Share;
   readonly contests: readonly ContestSynopsis[];
@@ -95,7 +97,12 @@ export interface ResultsSynopsis {
 const share = (part: number, whole: number): Share => ({ part, whole });
 
 /** Throws if the definition is not the one the results were counted from, as the CSV and Word exports do. */
-export function resultsSynopsis(input: { readonly results: ResultsRecord; readonly definition: ElectionDefinition }): ResultsSynopsis {
+export function resultsSynopsis(input: {
+  readonly results: ResultsRecord;
+  readonly definition: ElectionDefinition;
+  /** The election record's `selfApprovals`, if any: whether its certification was the requester's own. */
+  readonly selfApprovals?: readonly Pick<ElectionSelfApproval, 'action'>[];
+}): ResultsSynopsis {
   const { results, definition } = input;
   const { bundle } = results;
   if (definition.electionId !== results.electionId || definitionHash(definition) !== bundle.definitionHash) {
@@ -167,6 +174,7 @@ export function resultsSynopsis(input: { readonly results: ResultsRecord; readon
     status: results.status,
     computedAt: results.computedAt,
     certifiedAt: results.certifiedAt ?? null,
+    selfCertified: results.status === 'certified' && (input.selfApprovals ?? []).some((s) => s.action === 'election.certify'),
     turnout: share(bundle.participationCount, rollSize),
     contests,
     tally: synopsisTally(contests),

@@ -2,6 +2,7 @@
 import { computed, reactive, watch } from 'vue';
 import { preferencesOf, type ApprovalRequestRecord, type ElectionRecord, type ProfilePhotoRecord, type VoterElection } from 'ustp-domain';
 import { focusSoon, usePageTitle } from '../a11y.js';
+import { acting } from '../acting.js';
 import { api } from '../api.js';
 import { APP_NAME } from '../app-name.js';
 import HomeBackdrop from '../components/HomeBackdrop.vue';
@@ -62,6 +63,7 @@ const LOADERS: Partial<Record<HomeCardKey, () => Promise<string>>> = {
       await api<ApprovalRequestRecord[]>('GET', '/v1/admin/approvals?status=pending'),
       session.me?.account?.accountId,
       session.me?.roles ?? [],
+      !!acting.persona,
     ),
 };
 

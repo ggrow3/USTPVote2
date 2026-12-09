@@ -189,7 +189,13 @@ describe('resultsSynopsis', () => {
       turnout: { part: 68, whole: ROLL },
     });
     const certified = resultsSynopsis({ results: results({ status: 'certified', certifiedAt: '2026-10-23T09:00:00.000Z' }), definition });
-    expect(certified).toMatchObject({ status: 'certified', certifiedAt: '2026-10-23T09:00:00.000Z' });
+    expect(certified).toMatchObject({ status: 'certified', certifiedAt: '2026-10-23T09:00:00.000Z', selfCertified: false });
+    // A Site Admin who approved their own certification request (design §10.2), from the election record's list.
+    const own = [{ action: 'roll.approve' as const }, { action: 'election.certify' as const }];
+    const self = resultsSynopsis({ results: results({ status: 'certified', certifiedAt: '2026-10-23T09:00:00.000Z' }), definition, selfApprovals: own });
+    expect(self.selfCertified).toBe(true);
+    expect(resultsSynopsis({ results: results(), definition, selfApprovals: own }).selfCertified).toBe(false);
+    expect(resultsSynopsis({ results: results({ status: 'certified' }), definition, selfApprovals: own.slice(0, 1) }).selfCertified).toBe(false);
   });
 
   it('numbers the contests in ballot order', () => {

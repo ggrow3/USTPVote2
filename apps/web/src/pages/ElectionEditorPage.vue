@@ -29,6 +29,7 @@ import BallotBuilder from '../elections/BallotBuilder.vue';
 import ElectionWorkflow from '../elections/ElectionWorkflow.vue';
 import QuestionView from '../elections/QuestionView.vue';
 import VotingNoticeCard from '../notifications/VotingNoticeCard.vue';
+import { decideRequest, decidesOwnRequests, isMine, OWN_REQUEST_NOTE } from '../own-request.js';
 import { hasRole, session } from '../session.js';
 
 const $q = useQuasar();
@@ -207,7 +208,6 @@ function copyHash() {
 
 // --- roll, scheduling, cancellation -------------------------------------------------------------------------
 
-const me = computed(() => session.me?.account?.accountId);
 const state = computed(() => detail.value?.election.state);
 const rollApproved = computed(() => detail.value?.roll?.status === 'approved' && !!detail.value.election.rollSnapshotId);
 /** The roll's status; a roll whose request expired undecided stays `pending` on its record (design §10.2). */
@@ -336,19 +336,16 @@ async function deleteElection() {
   });
 }
 
-/** An approver reviewing this page can decide pending requests here. */
+/**
+ * An approver reviewing this page can decide pending requests here: someone else's, or, for a Site Admin, their own
+ * after a warning (design §10.2).
+ */
 function canDecide(r: ApprovalRequestRecord): boolean {
-  return hasRole(r.approverRole) && r.requestedBy !== me.value;
+  return hasRole(r.approverRole) && (!isMine(r) || decidesOwnRequests());
 }
 
 async function decide(r: ApprovalRequestRecord, decision: 'approve' | 'reject') {
-  const reason = await askReason(`${decision === 'approve' ? 'Approve' : 'Reject'}: ${describeRequest(r)}`, r.reason);
-  if (reason === null) return;
-  const ok = await attempt(
-    () => api('POST', `/v1/admin/approvals/${r.id}/decision`, { decision, reason }),
-    decision === 'approve' ? 'Approved' : 'Rejected',
-  );
-  if (ok) await load();
+  if (await decideRequest(r, decision, decision === 'approve' ? 'Approved' : 'Rejected')) await load();
 }
 
 onMounted(load);
@@ -425,11 +422,14 @@ onMounted(load);
         <q-card v-if="detail.pending.length" flat bordered>
           <q-card-section><h2 class="text-subtitle1">Waiting for a decision</h2></q-card-section>
           <q-list separator>
-            <q-item v-for="r in detail.pending" :key="r.id">
+            <q-item v-for="r in detail.pending" :key="r.id" :class="{ 'ustp-self-approved': isMine(r) && canDecide(r) }">
               <q-item-section>
                 <q-item-label>{{ describeRequest(r) }}</q-item-label>
                 <q-item-label caption>
                   Requested {{ new Date(r.requestedAt).toLocaleString() }} · “{{ r.reason }}” · needs {{ aRole(r.approverRole) }}
+                </q-item-label>
+                <q-item-label v-if="isMine(r) && canDecide(r)" caption class="ustp-self-approved__note row no-wrap items-start q-gutter-xs">
+                  <q-icon name="warning" size="16px" class="q-mt-xs" aria-hidden="true" /><span>{{ OWN_REQUEST_NOTE }}</span>
                 </q-item-label>
               </q-item-section>
               <q-item-section v-if="canDecide(r)" side>

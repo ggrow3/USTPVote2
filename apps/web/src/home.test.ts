@@ -97,9 +97,11 @@ describe('home status lines', () => {
     const pending = [request('auditor'), request('auditor', 'me'), request('auditor', 'ea', 'me'), request('system_admin')];
     expect(approvalsStatus(pending, 'me', ['auditor'])).toBe('1 request waiting for your decision');
     expect(approvalsStatus(pending, 'me', ['election_admin'])).toBe('Nothing waiting for your decision.');
-    // A Site Admin acts as an Auditor (design §10.1), so decides any request but their own.
-    expect(approvalsStatus(pending, 'me', ['site_admin'])).toBe('1 request waiting for your decision');
-    expect(approvalsStatus([request('auditor', 'me')], 'me', ['site_admin'])).toBe('Nothing waiting for your decision.');
+    // A Site Admin acts as an Auditor (design §10.1), and decides their own requests too (§10.2), never as a persona.
+    expect(approvalsStatus(pending, 'me', ['site_admin'])).toBe('2 requests waiting for your decision (1 your own)');
+    expect(approvalsStatus([request('auditor', 'me')], 'me', ['site_admin'])).toBe('1 request waiting for your decision (1 your own)');
+    expect(approvalsStatus([request('auditor', 'me')], 'me', ['site_admin'], true)).toBe('Nothing waiting for your decision.');
+    expect(approvalsStatus([request('auditor', 'me')], 'me', ['election_admin', 'auditor'])).toBe('Nothing waiting for your decision.');
   });
 
   it('count applications and photos waiting for review', () => {

@@ -1,10 +1,12 @@
 import { recordHash, verifyEcdsaP256 } from 'ustp-audit';
 import { TALLY_VERSION } from 'ustp-tally';
+import { selfApprovalOf } from './approvals.js';
 import { definitionHash } from './elections.js';
 import type { AnchorRecord, PublicLedgerEntry, SigningKeyRecord } from './ledger.js';
 import { ledgerBlockSteps, stepsStatus, type CheckStep } from './receipt-check.js';
 import { buildResultsBundle, matchesCommitment, resultsHash, resultsSigningInput, type ResultsRecord } from './results.js';
 import { sealedBlockProblems, type PublicElection, type SealedBlockRecord } from './sealing.js';
+import { SELF_APPROVAL_PUBLIC_WARNING, selfApprovedStepsText } from './self-approvals.js';
 
 /** What a verifier fetched to check an election's results; all of it is public once voting has closed. */
 export interface ResultsEvidence {
@@ -31,7 +33,9 @@ export interface ResultsCheck {
  * The results check (design §9), wherever it runs (the results page, a test, a script), from public data only: the
  * bundle's hash and signature, that it is for the frozen definition and roll, that the revealed seed matches its
  * commitment, that the sealed blocks verify, then a full re-tally from those blocks that must reproduce the bundle byte
- * for byte, and finally the `results.computed` entry through the signed, anchored ledger.
+ * for byte, and finally the `results.computed` entry through the signed, anchored ledger. Steps a Site Admin approved on
+ * their own request (design §10.2) pass with a warning (`CheckStep.warning`); the record and the certification entry
+ * must agree about it.
  */
 export async function checkResults(e: ResultsEvidence): Promise<ResultsCheck> {
   const { bundle } = e.results;
@@ -117,7 +121,24 @@ export async function checkResults(e: ResultsEvidence): Promise<ResultsCheck> {
   });
   steps.push(...(await ledgerBlockSteps(ledger, e.keys, e.anchor)));
   if (e.results.status === 'certified') steps.push(...(await certificationSteps(e)));
+  steps.push(...selfApprovalSteps(e));
   return { status: stepsStatus(steps), steps };
+}
+
+/**
+ * Steps of the election that a Site Admin approved on their own request (design §10.2), as its record lists them: a
+ * warning, never a failure. The full check of the list against the ledger is ustp-verify's.
+ */
+function selfApprovalSteps(e: ResultsEvidence): CheckStep[] {
+  const listed = e.election.election.selfApprovals ?? [];
+  if (!listed.length) return [];
+  return [
+    {
+      label: `Approved by the person who requested it, a Site Admin: ${selfApprovedStepsText(listed)}`,
+      ok: true,
+      warning: SELF_APPROVAL_PUBLIC_WARNING,
+    },
+  ];
 }
 
 /** Certified results (M4b): a `results.certified` entry naming this hash, in a signed, anchored ledger block. */
@@ -127,15 +148,27 @@ async function certificationSteps(e: ResultsEvidence): Promise<CheckStep[]> {
     return [{ label: 'Certification recorded in the signed audit ledger', ok: null, detail: 'Not yet: the next ledger block is sealed within a minute.' }];
   }
   const payload = cert.entry.payload as Record<string, unknown>;
+  // A Site Admin who certified their own request (design §10.2): the entry says so, and the record must list it.
+  const self = selfApprovalOf(payload) !== null;
+  const listed = (e.election.election.selfApprovals ?? []).some((s) => s.action === 'election.certify' && s.ledgerSeq === cert.entry.seq);
   const steps: CheckStep[] = [
     {
-      label: `Certified by two people: audit ledger entry ${cert.entry.seq}`,
+      label: self
+        ? `Certified by the Site Admin who requested it, without an independent Auditor: audit ledger entry ${cert.entry.seq}`
+        : `Certified by two people: audit ledger entry ${cert.entry.seq}`,
       ok:
         cert.entry.seq === e.results.certifiedLedgerSeq &&
         cert.entry.type === 'results.certified' &&
         payload.electionId === e.results.electionId &&
         payload.resultsHash === e.results.resultsHash &&
-        recordHash(cert.entry) === cert.entry.hash,
+        recordHash(cert.entry) === cert.entry.hash &&
+        self === listed,
+      ...(self !== listed && {
+        detail: self
+          ? 'The certification entry records a self-approval that the election record leaves out.'
+          : 'The election record lists the certification as self-approved, but its ledger entry does not say so.',
+      }),
+      ...(self && { warning: SELF_APPROVAL_PUBLIC_WARNING }),
     },
   ];
   for (const step of await ledgerBlockSteps(cert, e.keys, e.anchor)) steps.push({ ...step, label: `Certification: ${step.label}` });

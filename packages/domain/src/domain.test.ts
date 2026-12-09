@@ -7,6 +7,11 @@ import {
   checkCanDeleteAccount,
   checkCanDeleteTestVoters,
   checkCanRequest,
+  checkOwnRequestConfirmed,
+  decidesOwnRequests,
+  SELF_APPROVAL,
+  selfApprovalOf,
+  selfApprovalWarning,
   type Actor,
   type PendingApproval,
 } from './approvals.js';
@@ -257,18 +262,18 @@ describe('two-person rule', () => {
     expect(effectiveRoles([])).toEqual([]);
   });
 
-  it('lets a Site Admin request as an Election Admin and decide as an Auditor, never their own request', () => {
+  it('lets a Site Admin request as an Election Admin and decide as an Auditor, their own requests included', () => {
     const acting = effectiveRoles(['site_admin']);
     const site: Actor = { accountId: 'site1', roles: acting, mfa: true, authAgeSeconds: 60 };
     const other: Actor = { ...site, accountId: 'site2' };
     for (const action of ['roll.approve', 'election.schedule', 'election.certify', 'election.cancel', 'position.modify', 'position.appoint'] as const) {
       expect(checkCanRequest(action, site).ok).toBe(true);
     }
-    // Another Site Admin decides it, and so does a Site Admin an Election Admin's request; never the requester.
+    // Another Site Admin decides it, and so does a Site Admin an Election Admin's request, and their own (design §10.2).
     const theirs: PendingApproval = { ...request, requestedBy: 'site1' };
     expect(checkCanApprove(theirs, other, now).ok).toBe(true);
     expect(checkCanApprove(request, site, now).ok).toBe(true);
-    expect(checkCanApprove(theirs, site, now)).toMatchObject({ ok: false, reason: /different person/ });
+    expect(checkCanApprove(theirs, site, now).ok).toBe(true);
     // Nor a request about their own account, nor with a stale sign-in.
     expect(checkCanApprove({ ...theirs, subject: 'site2' }, other, now)).toMatchObject({ ok: false, reason: /own account/ });
     expect(checkCanApprove(theirs, { ...other, authAgeSeconds: 16 * 60 }, now)).toMatchObject({ ok: false, reason: /sign in again/ });
@@ -282,6 +287,70 @@ describe('two-person rule', () => {
   it('refuses self-approval even when the requester also holds the approver role', () => {
     const both: Actor = { ...electionAdmin, roles: ['election_admin', 'auditor'] };
     expect(checkCanApprove(request, both, now)).toMatchObject({ ok: false, reason: /different person/ });
+  });
+
+  describe('a Site Admin deciding their own request (design §10.2)', () => {
+    const site: Actor = { accountId: 'site1', roles: effectiveRoles(['site_admin']), mfa: true, authAgeSeconds: 60 };
+    const actions = ['roll.approve', 'election.schedule', 'election.certify', 'election.cancel', 'position.modify', 'position.appoint'] as const;
+    const own = (action: (typeof actions)[number]): PendingApproval => ({ ...request, action, requestedBy: 'site1' });
+
+    it('may, for every election step and office request, then only after confirming the warning', () => {
+      expect(decidesOwnRequests(site)).toBe(true);
+      for (const action of actions) {
+        expect(checkCanApprove(own(action), site, now).ok, action).toBe(true);
+        expect(checkOwnRequestConfirmed(own(action), site, { decision: 'approve' }), action).toMatchObject({
+          ok: false,
+          code: 'ownRequestUnconfirmed',
+          reason: selfApprovalWarning(action),
+        });
+        expect(checkOwnRequestConfirmed(own(action), site, { decision: 'approve', confirmOwnRequest: true }).ok, action).toBe(true);
+        // Taking their own request back needs no warning.
+        expect(checkOwnRequestConfirmed(own(action), site, { decision: 'reject' }).ok, action).toBe(true);
+      }
+      expect(selfApprovalWarning('election.certify')).toBe(
+        'You requested this yourself. Auditing your own election is not recommended: an independent Auditor should approve it. ' +
+          'If you approve anyway, the audit ledger and the public record show that you approved your own request, as a Site Admin.',
+      );
+      expect(selfApprovalWarning('position.appoint')).toMatch(/^You requested this yourself\. Approving your own request is not recommended/);
+      // Someone else's request needs no confirmation.
+      expect(checkOwnRequestConfirmed(request, site, { decision: 'approve' }).ok).toBe(true);
+    });
+
+    it('still needs two-step, a recent sign-in, a request still waiting, and never one about their own account', () => {
+      expect(checkCanApprove(own('election.certify'), { ...site, mfa: false }, now)).toMatchObject({ ok: false, code: 'mfaRequired' });
+      expect(checkCanApprove(own('election.certify'), { ...site, authAgeSeconds: 16 * 60 }, now)).toMatchObject({
+        ok: false,
+        code: 'reauthRequired',
+      });
+      expect(checkCanApprove(own('election.certify'), site, new Date('2026-10-28T00:00:00Z'))).toMatchObject({ ok: false, reason: 'request has expired' });
+      expect(checkCanApprove({ ...own('election.certify'), status: 'executed' }, site, now).ok).toBe(false);
+      expect(checkCanApprove({ ...own('position.appoint'), subject: 'site1' }, site, now)).toMatchObject({ ok: false, reason: /own account/ });
+    });
+
+    it('is refused to everyone else, whatever roles they hold, and to anyone acting as a test persona', () => {
+      for (const role of ROLES.filter((r) => r !== 'site_admin')) {
+        const actor: Actor = { accountId: 'site1', roles: [role, 'auditor', 'election_admin'], mfa: true, authAgeSeconds: 60 };
+        expect(decidesOwnRequests(actor), role).toBe(false);
+        expect(checkCanApprove(own('election.certify'), actor, now), role).toMatchObject({ ok: false, reason: /different person/ });
+      }
+      // The Test Site Admin persona, or a Site Admin acting as any persona, is still held to two people.
+      const persona: Actor = { ...site, persona: true };
+      expect(decidesOwnRequests(persona)).toBe(false);
+      expect(checkCanApprove(own('election.certify'), persona, now)).toMatchObject({
+        ok: false,
+        reason: 'the approver must be a different person than the requester: a test persona never decides its own request',
+      });
+      // A persona still decides someone else's request, as before.
+      expect(checkCanApprove(request, persona, now).ok).toBe(true);
+    });
+
+    it('is recorded with a mark the public checks recognise', () => {
+      expect(SELF_APPROVAL).toEqual({ approverIsRequester: true, role: 'site_admin' });
+      expect(selfApprovalOf({ approvalId: 'a', selfApproval: SELF_APPROVAL })).toEqual(SELF_APPROVAL);
+      expect(selfApprovalOf({ approvalId: 'a' })).toBeNull();
+      expect(selfApprovalOf({ selfApproval: { approverIsRequester: true, role: 'election_admin' } })).toBeNull();
+      expect(selfApprovalOf(null)).toBeNull();
+    });
   });
 
   it('refuses wrong roles, stale or single-factor sign-ins, and expired or decided requests', () => {

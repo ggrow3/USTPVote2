@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { ConflictException, ForbiddenException, Inject, Injectable, InternalServerErrorException } from '@nestjs/common';
-import type { Transaction } from 'firebase-admin/firestore';
+import { FieldValue, type Transaction } from 'firebase-admin/firestore';
 import { seedCommitment } from 'ustp-audit';
 import {
   adoptedBylaws,
@@ -17,6 +17,7 @@ import {
   type CancelPayload,
   type CertifyPayload,
   type ElectionRecord,
+  type ElectionSelfApproval,
   type PositionRecord,
   type PositionTermRecord,
   type ResultsRecord,
@@ -272,6 +273,17 @@ export class ElectionApprovals implements ApprovalHandler {
         });
       },
     };
+  }
+
+  /**
+   * A Site Admin approved their own request (design §10.2): the election keeps a list of such steps, each with the
+   * public ledger entry recording it (`ledgerSeq`, marked `selfApproval`), so every page showing the election can warn.
+   * Called in the decision's transaction, after the ledger append.
+   */
+  noteSelfApproval(tx: Transaction, request: ApprovalRequestRecord, ledgerSeq: number, approvedAt: string): void {
+    const { electionId } = request.payload as { electionId: string };
+    const note: ElectionSelfApproval = { action: request.action as ElectionSelfApproval['action'], approvalId: request.id, ledgerSeq, approvedAt };
+    tx.update(this.electionRef(electionId), { selfApprovals: FieldValue.arrayUnion(note) });
   }
 
   /** A rehearsal roll (test voters only) is approved or scheduled only where testing mode is on (design §10.4). */

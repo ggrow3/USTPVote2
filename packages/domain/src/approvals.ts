@@ -35,6 +35,11 @@ export interface Actor {
   readonly mfa: boolean;
   /** Seconds since the ID token's `auth_time`. */
   readonly authAgeSeconds: number;
+  /**
+   * They act as a test persona (design §10.4), with a System or Site Admin behind it. A persona never decides its own
+   * request, even the Test Site Admin: the exception below is for a Site Admin's own sign-in only.
+   */
+  readonly persona?: boolean;
 }
 
 export interface PendingApproval {
@@ -133,16 +138,86 @@ export function checkCanDeleteTestVoters(deleter: Actor): Check {
 }
 
 /**
+ * Whether `actor` may decide requests they made themselves (design §10.2, the user's decision 2026-12-08: "allow Site
+ * Admin to audit own election and do all election steps with a warning"): a Site Admin, signed in as themselves. Nobody
+ * else, and nobody acting as a test persona, the Test Site Admin included, so a System Admin never gets it that way.
+ */
+export function decidesOwnRequests(actor: Actor): boolean {
+  return actor.roles.includes('site_admin') && actor.persona !== true;
+}
+
+/** Whether `approver` is deciding a request they made themselves, which only a Site Admin may (`checkCanApprove`). */
+export function isOwnRequest(request: { readonly requestedBy: string }, approver: { readonly accountId: string }): boolean {
+  return approver.accountId === request.requestedBy;
+}
+
+/** The two-person actions about an election (design §6.1): what "auditing your own election" means. */
+const ELECTION_ACTIONS: readonly TwoPersonAction[] = ['roll.approve', 'election.schedule', 'election.cancel', 'election.certify'];
+
+/**
+ * What a Site Admin approving their own request is told first and must confirm (design §10.2). The api refuses the
+ * approval until they have (`checkOwnRequestConfirmed`), so every client shows it, not only the web app.
+ */
+export function selfApprovalWarning(action: TwoPersonAction): string {
+  const what = ELECTION_ACTIONS.includes(action) ? 'Auditing your own election' : 'Approving your own request';
+  return (
+    `You requested this yourself. ${what} is not recommended: an independent Auditor should approve it. ` +
+    'If you approve anyway, the audit ledger and the public record show that you approved your own request, as a Site Admin.'
+  );
+}
+
+/**
+ * Recorded on a decision whose approver also made the request, a Site Admin (design §10.2, §8.2): on the
+ * `approval.decided` entry, and on every entry recording what the approval did (`roll.approved`,
+ * `election.scheduled`, `election.cancelled`, `results.certified`, terms of office), which are public. The public
+ * checks show it as a warning; it never makes them fail.
+ */
+export interface SelfApproval {
+  /** The approver was also the requester. */
+  readonly approverIsRequester: true;
+  /** The role that let them: only a Site Admin decides their own request. */
+  readonly role: 'site_admin';
+}
+
+export const SELF_APPROVAL: SelfApproval = { approverIsRequester: true, role: 'site_admin' };
+
+/** The self-approval a ledger entry's payload records, or null. */
+export function selfApprovalOf(payload: Readonly<Record<string, unknown>> | null | undefined): SelfApproval | null {
+  const mark = payload?.selfApproval as Partial<SelfApproval> | undefined;
+  return mark?.approverIsRequester === true && mark.role === 'site_admin' ? SELF_APPROVAL : null;
+}
+
+/**
+ * A Site Admin approving their own request has confirmed the warning (`selfApprovalWarning`); refused with its text
+ * until they have. Rejecting their own request takes it back, which needs no warning.
+ */
+export function checkOwnRequestConfirmed(
+  request: { readonly action: TwoPersonAction; readonly requestedBy: string },
+  approver: Actor,
+  decision: { readonly decision: 'approve' | 'reject'; readonly confirmOwnRequest?: boolean },
+): Check {
+  if (!isOwnRequest(request, approver) || decision.decision !== 'approve' || decision.confirmOwnRequest === true) return OK;
+  return deny(selfApprovalWarning(request.action), 'ownRequestUnconfirmed');
+}
+
+/**
  * Whether `approver` may decide a two-person request (design §10.2): a different person than the requester, never the
  * account it is about, and acting with the approver's role. A Site Admin acts as an Auditor (design §10.1, the user's
- * decision 2026-11-15), so decides any request but their own: two Site Admins can request and approve between them,
- * one person never.
+ * decision 2026-11-15), so decides any request; since 2026-12-08 their own as well (`decidesOwnRequests`), after a
+ * warning (`checkOwnRequestConfirmed`), and the ledger marks it (`SELF_APPROVAL`). For everyone else, one person
+ * never decides their own request, whatever roles they hold.
  */
 export function checkCanApprove(request: PendingApproval, approver: Actor, now: Date = new Date()): Check {
   const rule: ApprovalRule = TWO_PERSON_ACTIONS[request.action];
   if (request.status !== 'pending') return deny(`request is ${request.status}`);
   if (!isAwaitingDecision(request, now)) return deny('request has expired');
-  if (approver.accountId === request.requestedBy) return deny('the approver must be a different person than the requester');
+  if (isOwnRequest(request, approver) && !decidesOwnRequests(approver)) {
+    return deny(
+      approver.persona && approver.roles.includes('site_admin')
+        ? 'the approver must be a different person than the requester: a test persona never decides its own request'
+        : 'the approver must be a different person than the requester',
+    );
+  }
   if (request.subject !== undefined && approver.accountId === request.subject) {
     return deny('you cannot approve an action on your own account');
   }

@@ -95,6 +95,11 @@ export interface ApprovalRequestRecord {
   readonly decidedBy: string | null;
   readonly decidedAt: string | null;
   readonly decisionReason: string | null;
+  /**
+   * The requester decided it themselves, a Site Admin (design §10.2): approved after the warning, or taken back. The
+   * ledger marks it too (`selfApproval`). Absent otherwise.
+   */
+  readonly decidedByRequester?: true;
 }
 
 /**

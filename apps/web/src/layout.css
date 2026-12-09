@@ -291,3 +291,18 @@
   width: 640px;
   max-width: 100%;
 }
+
+/* A Site Admin's own request, or a step they approved themselves (design §10.2): an orange tint and a warning note,
+   readable in both themes (bg-orange-1 keeps the dark theme's white text on a pale ground). */
+.ustp-self-approved {
+  background: #fff3e0;
+}
+.body--dark .ustp-self-approved {
+  background: rgba(255, 167, 38, 0.16);
+}
+.ustp-self-approved__note {
+  color: #bf360c;
+}
+.body--dark .ustp-self-approved__note {
+  color: #ffb74d;
+}

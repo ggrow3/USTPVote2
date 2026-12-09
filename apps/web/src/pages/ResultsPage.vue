@@ -6,6 +6,9 @@ import {
   checkResults,
   isRehearsalRoll,
   resultsSynopsis,
+  SELF_APPROVAL_PUBLIC_WARNING,
+  selfApprovedStepsText,
+  type CheckStep,
   type AnchorRecord,
   type BallotView,
   type ContestOutcome,
@@ -89,7 +92,9 @@ onMounted(async () => {
 const view = ref<'synopsis' | 'full'>('synopsis');
 const resultsUrl = `${window.location.origin}/results/${encodeURIComponent(electionId)}`;
 const synopsis = computed(() =>
-  results.value && record.value ? resultsSynopsis({ results: results.value, definition: record.value.definition }) : null,
+  results.value && record.value
+    ? resultsSynopsis({ results: results.value, definition: record.value.definition, selfApprovals: record.value.election.selfApprovals })
+    : null,
 );
 
 /**
@@ -168,7 +173,13 @@ async function downloadWord() {
   exporting.value = true;
   try {
     const { definition, election } = record.value;
-    await downloadElectionDocx({ definition, state: election.state, proposals: await proposalTexts(), results: results.value });
+    await downloadElectionDocx({
+      definition,
+      state: election.state,
+      proposals: await proposalTexts(),
+      results: results.value,
+      selfApprovals: election.selfApprovals,
+    });
   } catch (e) {
     $q.notify({ type: 'negative', message: errorMessage(e) });
   } finally {
@@ -176,8 +187,18 @@ async function downloadWord() {
   }
 }
 
-const STEP_ICON = (ok: boolean | null) =>
-  ok === true ? { name: 'check_circle', color: 'positive' } : ok === false ? { name: 'cancel', color: 'negative' } : { name: 'hourglass_empty', color: 'grey-6' };
+const STEP_ICON = ({ ok, warning }: CheckStep) =>
+  ok === true && warning
+    ? { name: 'warning', color: 'deep-orange-10', label: 'passed, with a warning' }
+    : ok === true
+      ? { name: 'check_circle', color: 'positive', label: 'passed' }
+      : ok === false
+        ? { name: 'cancel', color: 'negative', label: 'failed' }
+        : { name: 'hourglass_empty', color: 'grey-6', label: 'not yet' };
+
+/** Steps a Site Admin approved on their own request (design §10.2): a warning on this page, never hidden. */
+const selfApprovals = computed(() => record.value?.election.selfApprovals ?? []);
+const selfCertified = computed(() => selfApprovals.value.some((s) => s.action === 'election.certify'));
 
 const summary = computed(() => {
   switch (check.value?.status) {
@@ -227,11 +248,26 @@ const summary = computed(() => {
           <q-banner v-if="results.status === 'provisional'" class="bg-grey-3 text-black ustp-no-print" rounded>
             Provisional: these results are signed and in the audit ledger, but not yet certified.
           </q-banner>
+          <q-banner v-else-if="selfCertified" class="bg-orange-2 text-black ustp-no-print" rounded>
+            <template #avatar><q-icon name="warning" color="deep-orange-10" aria-hidden="true" /></template>
+            Certified {{ results.certifiedAt ? new Date(results.certifiedAt).toLocaleString() : '' }} by the Site Admin who
+            requested it, without an independent Auditor.
+          </q-banner>
           <q-banner v-else class="bg-positive text-white ustp-no-print" rounded>
             Certified {{ results.certifiedAt ? new Date(results.certifiedAt).toLocaleString() : '' }} by an Election Admin and an
             Auditor.
           </q-banner>
           <q-banner v-if="summary" :class="summary.cls" class="ustp-no-print" rounded>{{ summary.text }}</q-banner>
+          <q-banner v-if="selfApprovals.length" class="bg-orange-2 text-black" rounded role="note" aria-labelledby="self-approved-heading">
+            <template #avatar><q-icon name="warning" color="deep-orange-10" aria-hidden="true" /></template>
+            <div id="self-approved-heading" class="text-weight-medium">
+              Warning: approved by the person who requested it, a Site Admin
+            </div>
+            <div>{{ selfApprovedStepsText(selfApprovals) }}.</div>
+            <div class="text-body2 q-mt-xs">
+              {{ SELF_APPROVAL_PUBLIC_WARNING }} The re-count below does not depend on who approved these steps.
+            </div>
+          </q-banner>
 
           <div class="ustp-no-print">
             <q-tabs v-model="view" dense align="left" class="text-primary" no-caps>
@@ -385,13 +421,14 @@ const summary = computed(() => {
               </div>
             </q-card-section>
             <q-list dense class="q-pb-sm">
-              <q-item v-for="s in check.steps" :key="s.label">
+              <q-item v-for="s in check.steps" :key="s.label" :class="{ 'ustp-self-approved': s.warning }">
                 <q-item-section avatar>
-                  <q-icon :name="STEP_ICON(s.ok).name" :color="STEP_ICON(s.ok).color" :aria-label="s.ok === true ? 'passed' : s.ok === false ? 'failed' : 'not yet'" />
+                  <q-icon :name="STEP_ICON(s).name" :color="STEP_ICON(s).color" :aria-label="STEP_ICON(s).label" />
                 </q-item-section>
                 <q-item-section>
                   <q-item-label>{{ s.label }}</q-item-label>
                   <q-item-label v-if="s.detail" caption class="ustp-break">{{ s.detail }}</q-item-label>
+                  <q-item-label v-if="s.warning" caption class="ustp-self-approved__note">Warning: {{ s.warning }}</q-item-label>
                 </q-item-section>
               </q-item>
             </q-list>

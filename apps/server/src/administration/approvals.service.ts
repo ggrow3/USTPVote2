@@ -5,13 +5,17 @@ import {
   APPROVAL_TTL_DAYS,
   checkCanApprove,
   checkCanRequest,
+  checkOwnRequestConfirmed,
   isAwaitingDecision,
+  isOwnRequest,
   Collections,
+  SELF_APPROVAL,
   TWO_PERSON_ACTIONS,
   type Actor,
+  type ApprovalDecisionInput,
   type ApprovalRequestRecord,
   type ApprovalStatus,
-  type DecisionInput,
+  type LedgerEvent,
   type TwoPersonAction,
 } from 'ustp-domain';
 import { actorOf, type RequestContext } from '../auth/principal.js';
@@ -37,7 +41,9 @@ export interface NewRequest {
 
 /**
  * The two-person rule (design §10.2): one admin requests, a different admin with the approving role decides, and
- * the action executes on exactly the payload that was approved. Each action's effect lives in its handler.
+ * the action executes on exactly the payload that was approved. Each action's effect lives in its handler. The one
+ * exception, a Site Admin deciding their own request (`decidesOwnRequests`), is warned first and marked in the ledger
+ * (`SELF_APPROVAL`) on the decision and on every entry recording its effect.
  */
 @Injectable()
 export class ApprovalsService {
@@ -125,7 +131,20 @@ export class ApprovalsService {
     return status === 'pending' ? requests.filter((r) => isAwaitingDecision(r, now)) : requests;
   }
 
-  async decide(ctx: RequestContext, id: string, input: DecisionInput): Promise<ApprovalRequestRecord> {
+  /**
+   * Requests a Site Admin approved themselves (design §10.2), newest first: Admin › Approvals lists them under a warning.
+   * Equality on one field needs no composite index; there are few, so they are ordered here.
+   */
+  async selfApproved(): Promise<ApprovalRequestRecord[]> {
+    const snap = await this.firebase.db.collection(Collections.approvalRequests).where('decidedByRequester', '==', true).limit(500).get();
+    return snap.docs
+      .map((d) => d.data() as ApprovalRequestRecord)
+      .filter((r) => r.status === 'executed')
+      .sort((a, b) => (b.decidedAt ?? '').localeCompare(a.decidedAt ?? ''))
+      .slice(0, 100);
+  }
+
+  async decide(ctx: RequestContext, id: string, input: ApprovalDecisionInput): Promise<ApprovalRequestRecord> {
     const actor = actorOf(ctx, this.config.adminMfaRequired);
     const db = this.firebase.db;
     const ref = db.collection(Collections.approvalRequests).doc(id);
@@ -134,6 +153,8 @@ export class ApprovalsService {
     const before = (await ref.get()).data() as ApprovalRequestRecord | undefined;
     if (!before) throw new NotFoundException('no such approval request');
     this.assertCanDecide(before, actor);
+    // A Site Admin approving their own request has seen the warning (design §10.2); refused with its text until then.
+    assertCheck(checkOwnRequestConfirmed(before, actor, input));
     const handler = this.handlerFor(before.action);
     const prepared = input.decision === 'approve' && handler.beforeApprove ? await handler.beforeApprove(before) : undefined;
 
@@ -151,22 +172,30 @@ export class ApprovalsService {
           : handler.reject
             ? await handler.reject(tx, request)
             : NO_EFFECT;
+      // Only a Site Admin gets this far deciding their own request (checkCanApprove); every entry says so.
+      const own = isOwnRequest(request, actor);
+      const marked = (event: LedgerEvent): LedgerEvent => (own ? { ...event, payload: { ...event.payload, selfApproval: SELF_APPROVAL } } : event);
       const seqs = await this.ledger.record(tx, [
-        {
+        marked({
           type: 'approval.decided',
           actor: actor.accountId,
           subject: request.subject,
           payload: { approvalId: id, action: request.action, decision: input.decision, reason: input.reason },
-        },
-        ...effect.events,
+        }),
+        ...effect.events.map(marked),
       ]);
       effect.apply(seqs.slice(1));
+      const decidedAt = new Date().toISOString();
+      if (own && input.decision === 'approve' && handler === this.elections) {
+        this.elections.noteSelfApproval(tx, request, seqs[1]!, decidedAt);
+      }
       const decided: ApprovalRequestRecord = {
         ...request,
         status: input.decision === 'approve' ? 'executed' : 'rejected',
         decidedBy: actor.accountId,
-        decidedAt: new Date().toISOString(),
+        decidedAt,
         decisionReason: input.reason,
+        ...(own && { decidedByRequester: true as const }),
       };
       tx.set(ref, decided);
       return decided;

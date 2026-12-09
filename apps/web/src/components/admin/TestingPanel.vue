@@ -6,7 +6,7 @@ import { personaStart } from '../../acting.js';
 import { api } from '../../api.js';
 import { roleLabel } from '../../approval-text.js';
 import { attempt, dialog } from '../../dialogs.js';
-import { actAs, hasRole, session } from '../../session.js';
+import { actAs, hasRole, holdsRole, session } from '../../session.js';
 import DemoElectionCard from './DemoElectionCard.vue';
 
 /**
@@ -15,6 +15,8 @@ import DemoElectionCard from './DemoElectionCard.vue';
  */
 const router = useRouter();
 const deletesVoters = computed(() => hasRole('system_admin'));
+/** A Site Admin may approve their own requests after a warning (design §10.2), so rehearses with no admin persona. */
+const approvesOwn = computed(() => holdsRole('site_admin'));
 /**
  * Whether acting as a persona needs a second factor of this person (design §4, §10.4): always for a System Admin, and
  * for a Site Admin only while System Admins require it of Site Admins. The api checks the same rule (operatorFor).
@@ -182,6 +184,10 @@ onMounted(load);
           </li>
         </ol>
         <p class="q-mt-sm q-mb-none">Create demo election, above, does steps 2 to 4 for you with an election made up at random.</p>
+        <p v-if="approvesOwn" class="q-mt-sm q-mb-none">
+          As a Site Admin you can also run steps 3, 4 and 6 as yourself: you may approve your own requests, after a warning,
+          and the election's record then shows that you did. Act as test voters only to vote.
+        </p>
       </q-card-section>
     </q-card>
   </div>

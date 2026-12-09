@@ -1,7 +1,10 @@
-import { GENESIS_HASH, hashCanonical, newSalt, seedCommitment, tieBreakOrder, type BallotPart } from 'ustp-audit';
+import { GENESIS_HASH, hashCanonical, newSalt, recordHash, seedCommitment, tieBreakOrder, type BallotPart } from 'ustp-audit';
 import { TALLY_VERSION, type IrvResult, type ProposalResult } from 'ustp-tally';
 import { describe, expect, it } from 'vitest';
-import { definitionHash, type ElectionDefinition } from './elections.js';
+import { SELF_APPROVAL } from './approvals.js';
+import { definitionHash, type ElectionDefinition, type ElectionSelfApproval } from './elections.js';
+import type { LedgerBlockRecord, PublicLedgerEntry } from './ledger.js';
+import { SELF_APPROVAL_PUBLIC_WARNING } from './self-approvals.js';
 import { checkResults, type ResultsEvidence } from './results-check.js';
 import { buildResultsBundle, resultsHash, resultsSigningInput, tieBreakOrders, type ResultsRecord } from './results.js';
 import {
@@ -260,5 +263,67 @@ describe('the results check', async () => {
   it('fails when a published block is missing from the count', async () => {
     const check = await checkResults({ ...evidence, blocks: blocks.slice(0, 1) });
     expect(check.steps.find((s) => s.label.startsWith('Counts every published sealed block'))?.ok).toBe(false);
+  });
+
+  describe('of an election a Site Admin approved steps of on their own request (design §10.2)', () => {
+    const certified: ResultsRecord = { ...results, status: 'certified', certifiedAt: AT, certifiedLedgerSeq: 40 };
+    /** A public entry; its block is not checked here (those steps are `ledgerBlockSteps`'). */
+    const entry = (seq: number, type: 'results.computed' | 'results.certified', payload: Record<string, unknown>): PublicLedgerEntry => {
+      const body = { v: 1 as const, seq, type, at: AT, actor: 'site1', subject: 'e1', payload, prevHash: GENESIS_HASH };
+      return {
+        entry: { ...body, hash: recordHash(body as { readonly hash?: unknown }) },
+        block: { index: 1, merkleRoot: 'a', signature: { keyVersion: 'none' } } as unknown as LedgerBlockRecord,
+        proof: { leafIndex: 0, treeSize: 1, path: [], root: 'b' },
+      };
+    };
+    const certification = (payload: Record<string, unknown>) => entry(40, 'results.certified', payload);
+    const ledger = entry(9, 'results.computed', { electionId: 'e1', resultsHash: results.resultsHash });
+    const certPayload = { electionId: 'e1', resultsHash: results.resultsHash, approvalId: 'ap3', terms: 0 };
+    const listed: ElectionSelfApproval[] = [
+      { action: 'roll.approve', approvalId: 'ap1', ledgerSeq: 12, approvedAt: AT },
+      { action: 'election.certify', approvalId: 'ap3', ledgerSeq: 40, approvedAt: AT },
+    ];
+    const withList = (list: ElectionSelfApproval[]) => ({ ...election, election: { ...election.election, state: 'certified' as const, selfApprovals: list } });
+    const certStep = (steps: readonly { label: string }[]) => steps.find((s) => s.label.startsWith('Certified'))!;
+
+    it('passes them with a warning, naming each step and the certification as the Site Admin’s own', async () => {
+      const check = await checkResults({
+        ...evidence,
+        ledger,
+        election: withList(listed),
+        results: certified,
+        certification: certification({ ...certPayload, selfApproval: SELF_APPROVAL }),
+      });
+      expect(certStep(check.steps)).toEqual({
+        label: 'Certified by the Site Admin who requested it, without an independent Auditor: audit ledger entry 40',
+        ok: true,
+        warning: SELF_APPROVAL_PUBLIC_WARNING,
+      });
+      expect(check.steps.at(-1)).toEqual({
+        label: 'Approved by the person who requested it, a Site Admin: approving the voter roll (ledger entry 12), certifying the results (entry 40)',
+        ok: true,
+        warning: SELF_APPROVAL_PUBLIC_WARNING,
+      });
+      // Only the ledger block steps, which this fixture does not build, fail; the warnings never do.
+      const failed = check.steps.filter((s) => s.ok === false).map((s) => s.label);
+      expect(failed.every((label) => /ledger block|Ledger block/.test(label))).toBe(true);
+    });
+
+    it('fails when the record and the certification entry disagree, so neither can hide it', async () => {
+      const hidden = await checkResults({ ...evidence, ledger, election: withList([]), results: certified, certification: certification({ ...certPayload, selfApproval: SELF_APPROVAL }) });
+      expect(certStep(hidden.steps)).toMatchObject({ ok: false, detail: 'The certification entry records a self-approval that the election record leaves out.' });
+      const unmarked = await checkResults({ ...evidence, ledger, election: withList(listed), results: certified, certification: certification(certPayload) });
+      expect(certStep(unmarked.steps)).toMatchObject({
+        label: 'Certified by two people: audit ledger entry 40',
+        ok: false,
+        detail: 'The election record lists the certification as self-approved, but its ledger entry does not say so.',
+      });
+    });
+
+    it('says nothing of the kind when two people approved every step', async () => {
+      const check = await checkResults({ ...evidence, ledger, election: withList([]), results: certified, certification: certification(certPayload) });
+      expect(certStep(check.steps)).toEqual({ label: 'Certified by two people: audit ledger entry 40', ok: true });
+      expect(check.steps.some((s) => s.warning)).toBe(false);
+    });
   });
 });

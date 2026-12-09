@@ -122,6 +122,17 @@ export const decisionSchema = z.strictObject({
 });
 export type DecisionInput = z.infer<typeof decisionSchema>;
 
+/**
+ * `POST /v1/admin/approvals/{id}/decision` (design §10.2). A Site Admin approving a request they made themselves also
+ * sends `confirmOwnRequest: true`, having been shown the warning (`selfApprovalWarning`).
+ */
+export const approvalDecisionSchema = z.strictObject({
+  decision: z.enum(['approve', 'reject']),
+  reason,
+  confirmOwnRequest: z.literal(true).optional(),
+});
+export type ApprovalDecisionInput = z.infer<typeof approvalDecisionSchema>;
+
 export const photoDecisionSchema = z.strictObject({
   decision: z.enum(['accept', 'reject']),
   reason,

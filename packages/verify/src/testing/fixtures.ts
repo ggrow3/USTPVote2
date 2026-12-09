@@ -19,9 +19,11 @@ import {
   sealedBlockHash,
   sealedCommitments,
   sealedInclusionProof,
+  SELF_APPROVAL,
   sequenceId,
   signingKeyId,
   type AnchorRecord,
+  type ElectionSelfApproval,
   type BallotProof,
   type BallotReceipt,
   type ElectionDefinition,
@@ -86,6 +88,8 @@ export interface WorldOptions {
   readonly secrecy?: 'secret' | 'open';
   /** The roll is a rehearsal roll: test voters only (design §10.4). */
   readonly rehearsal?: boolean;
+  /** A Site Admin approved the roll and the scheduling on their own requests (design §10.2): marked and listed. */
+  readonly selfApproved?: boolean;
 }
 
 export interface World {
@@ -181,7 +185,8 @@ export async function buildWorld(options: WorldOptions = {}): Promise<World> {
 
   record('member.status_changed', 0, { status: 'active' }, 'acct-1');
   record('member.status_changed', 0, { status: 'active' }, 'acct-2');
-  record('roll.approved', 2, {
+  const self = options.selfApproved ? { selfApproval: SELF_APPROVAL } : {};
+  const rollSeq = record('roll.approved', 2, {
     electionId: ELECTION_ID,
     snapshotId: roll.snapshotId,
     merkleRoot: roll.merkleRoot,
@@ -189,10 +194,11 @@ export async function buildWorld(options: WorldOptions = {}): Promise<World> {
     ...(options.rehearsal && { criteria }),
     asOf: roll.asOf,
     approvalId: roll.approvalId,
+    ...self,
   });
-  record('approval.decided', 3, { decision: 'approve' }, 'approval-2');
+  record('approval.decided', 3, { decision: 'approve', ...self }, 'approval-2');
   const tieBreakSeedCommitment = sha256Hex('tie-break seed');
-  record('election.scheduled', 3, {
+  const scheduledSeq = record('election.scheduled', 3, {
     electionId: ELECTION_ID,
     definitionHash: defHash,
     rollSnapshotId: roll.snapshotId,
@@ -202,7 +208,14 @@ export async function buildWorld(options: WorldOptions = {}): Promise<World> {
     opensAt: definition.opensAt,
     closesAt: definition.closesAt,
     approvalId: 'approval-2',
+    ...self,
   });
+  const selfApprovals: ElectionSelfApproval[] = options.selfApproved
+    ? [
+        { action: 'roll.approve', approvalId: roll.approvalId, ledgerSeq: rollSeq, approvedAt: at(2) },
+        { action: 'election.schedule', approvalId: 'approval-2', ledgerSeq: scheduledSeq, approvedAt: at(3) },
+      ]
+    : [];
   record('election.opened', 10, { electionId: ELECTION_ID, definitionHash: defHash, opensAt: definition.opensAt, closesAt: definition.closesAt, poolKeyVersion: null });
   if (secrecy === 'secret') seal(ballots.slice(0, 2), 15); // 4 in the pool, k = 2: two are sealed, two stay
   if (closed) {
@@ -260,6 +273,7 @@ export async function buildWorld(options: WorldOptions = {}): Promise<World> {
       certifiedAt: null,
       poolKeyDestroyedAt: null,
       cancelledAt: null,
+      ...(selfApprovals.length ? { selfApprovals } : {}),
     },
     definition,
     roll: { snapshotId: roll.snapshotId, criteria, count: roll.count, merkleRoot: roll.merkleRoot, asOf: roll.asOf, signature: rollSignature },

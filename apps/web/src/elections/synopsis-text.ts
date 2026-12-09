@@ -26,10 +26,16 @@ export interface Fact {
   readonly value: string;
 }
 
-export function statusText(s: Pick<ResultsSynopsis, 'status' | 'certifiedAt'>, when: (iso: string) => string): string {
-  return s.status === 'certified'
-    ? `Certified${s.certifiedAt ? ` ${when(s.certifiedAt)}` : ''} by an Election Admin and an Auditor`
-    : 'Provisional: signed and in the audit ledger, not yet certified';
+export function statusText(
+  s: Pick<ResultsSynopsis, 'status' | 'certifiedAt'> & { readonly selfCertified?: boolean },
+  when: (iso: string) => string,
+): string {
+  if (s.status !== 'certified') return 'Provisional: signed and in the audit ledger, not yet certified';
+  const at = s.certifiedAt ? ` ${when(s.certifiedAt)}` : '';
+  // A Site Admin approving their own request (design §10.2) is said wherever the results are.
+  return s.selfCertified
+    ? `Certified${at} by the Site Admin who requested it, without an independent Auditor`
+    : `Certified${at} by an Election Admin and an Auditor`;
 }
 
 /** The synopsis's opening lines: when voting ran, the roll, ballots cast, turnout, and whether the results are final. */

@@ -146,7 +146,7 @@ describe('linking a Discord account', () => {
     expect(await linkOf(ADA_DISCORD)).toMatchObject({ accountId: null, discordName: null, celebrate: false });
     expect((await ledger('discord.unlinked')).map((e) => e.actor)).toEqual([ada.accountId]);
     expect((await api.call('DELETE', '/v1/me/discord', ada)).status).toBe(404);
-    await roles('2026-11-16T12:00:00.000Z');
+    await roles(new Date(Date.now() + 60_000).toISOString()); // just after the unlink, whatever today is
     expect(await linkOf(ADA_DISCORD)).toBeUndefined();
   });
 });

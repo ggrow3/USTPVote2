@@ -57,5 +57,7 @@ export function actorOf(ctx: RequestContext, adminMfaRequired: boolean, nowMs: n
     // With the MFA requirement switched off (emulators only), or waived for this Site Admin, treat the sign-in as multi-factor.
     mfa: ctx.principal.mfa || !adminMfaRequired || ctx.secondFactorWaived === true,
     authAgeSeconds: Math.max(0, Math.floor(nowMs / 1000) - ctx.principal.authTime),
+    // A test persona never decides its own request, not even the Test Site Admin (design §10.2, §10.4).
+    ...(ctx.operator ? { persona: true } : {}),
   };
 }

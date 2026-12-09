@@ -70,6 +70,7 @@ describe('the facts at the top', () => {
     status: 'provisional',
     computedAt: '2026-10-22T14:01:00.000Z',
     certifiedAt: null,
+    selfCertified: false,
     turnout: of(1234, 1500),
     contests: [],
     tally: { proposals: { total: 0, passed: 0, failed: 0, noQuorum: 0 }, candidateContests: { total: 0, seats: 0, elected: 0, vacantSeats: 0 } },
@@ -89,6 +90,14 @@ describe('the facts at the top', () => {
   it('say who certified the results, and when', () => {
     const certified = synopsisFacts({ ...synopsis, status: 'certified', certifiedAt: '2026-10-23T09:00:00.000Z' }, when);
     expect(certified.at(-1)).toEqual({ label: 'Status', value: 'Certified 2026-10-23 by an Election Admin and an Auditor' });
+  });
+
+  it('say so when the Site Admin who requested certification approved it too (design §10.2)', () => {
+    const self = synopsisFacts({ ...synopsis, status: 'certified', certifiedAt: '2026-10-23T09:00:00.000Z', selfCertified: true }, when);
+    expect(self.at(-1)).toEqual({
+      label: 'Status',
+      value: 'Certified 2026-10-23 by the Site Admin who requested it, without an independent Auditor',
+    });
   });
 
   it('show a dash for the turnout of an empty roll', () => {

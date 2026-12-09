@@ -38,6 +38,11 @@ export interface CheckStep {
   /** null: cannot be checked yet. */
   readonly ok: boolean | null;
   readonly detail?: string;
+  /**
+   * A step that checks out but that a reader must be told about: steps of the election a Site Admin approved on their
+   * own request (design §10.2). Never a failure.
+   */
+  readonly warning?: string;
 }
 
 export interface PartCheck {

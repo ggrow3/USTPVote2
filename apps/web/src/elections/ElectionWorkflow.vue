@@ -5,8 +5,11 @@ import {
   emailStepStatus,
   isRehearsalRoll,
   noticeSteps,
+  SELF_APPROVAL_PUBLIC_WARNING,
+  selfApprovedStepsText,
   STEP_STATE,
   type ElectionDetail,
+  type ElectionSelfApproval,
   type ElectionState,
   type ElectionStep,
   type StepStatus,
@@ -84,6 +87,16 @@ const summary = computed(() => {
   return `Current step: ${STEP_LABELS[p.current]}.${next}`;
 });
 
+/** Steps a Site Admin approved on their own request (design §10.2), shown as a warning above the steps and beside each. */
+const selfApprovals = computed(() => props.detail.election.selfApprovals ?? []);
+const SELF_APPROVED_AT: Record<ElectionSelfApproval['action'], ElectionStep> = {
+  'roll.approve': 'roll',
+  'election.schedule': 'scheduling',
+  'election.cancel': 'cancelled',
+  'election.certify': 'certification',
+};
+const selfApprovedAt = (step: ElectionStep) => selfApprovals.value.filter((s) => SELF_APPROVED_AT[s.action] === step);
+
 const ICONS: Record<StepStatus, string | null> = {
   done: 'check',
   current: 'play_arrow',
@@ -99,6 +112,14 @@ const ICONS: Record<StepStatus, string | null> = {
     <q-card-section>
       <h2 id="workflow-title" class="text-subtitle1">Where this election is</h2>
       <div class="text-caption text-grey-7">{{ summary }}</div>
+    </q-card-section>
+    <q-card-section v-if="selfApprovals.length" class="q-pt-none">
+      <q-banner class="bg-orange-2 text-black" rounded role="note" aria-labelledby="self-approved-heading">
+        <template #avatar><q-icon name="warning" color="deep-orange-10" aria-hidden="true" /></template>
+        <div id="self-approved-heading" class="text-weight-medium">Approved by the person who requested it</div>
+        <div>{{ selfApprovedStepsText(selfApprovals) }}.</div>
+        <div class="text-body2 q-mt-xs">{{ SELF_APPROVAL_PUBLIC_WARNING }} The public results page shows the same warning.</div>
+      </q-banner>
     </q-card-section>
     <q-card-section class="workflow">
       <div class="workflow__diagram">
@@ -157,6 +178,14 @@ const ICONS: Record<StepStatus, string | null> = {
                     <span v-if="stateOf(step)" class="workflow-steps__state">{{ stateOf(step) }} · </span>{{ STEP_LABELS[step] }}
                   </div>
                   <div class="text-caption text-grey-7">{{ note(step) }}</div>
+                  <div
+                    v-for="s in selfApprovedAt(step)"
+                    :key="s.approvalId"
+                    class="text-caption ustp-self-approved__note row no-wrap items-start q-gutter-xs"
+                  >
+                    <q-icon name="warning" size="14px" class="q-mt-xs" aria-hidden="true" />
+                    <span>Warning: approved by the Site Admin who requested it, {{ new Date(s.approvedAt).toLocaleString() }} (ledger entry {{ s.ledgerSeq }}).</span>
+                  </div>
                   <ul v-if="waitingAt(step).length" class="workflow-steps__waiting">
                     <li v-for="w in waitingAt(step)" :key="w"><span class="text-weight-medium">Waiting:</span> {{ w }}</li>
                   </ul>
