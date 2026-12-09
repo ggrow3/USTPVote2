@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { PROBLEM_TYPES } from 'ustp-domain';
 import { resetEmulators, TestApi, type User } from './testing/emulator.js';
 
 /**
  * A Site Admin does what every other role but System Admin does, without being granted it (design §10.1), deciding
- * two-person requests included, though never their own (§10.2).
+ * two-person requests included, their own only after a warning (§10.2).
  */
 let api: TestApi;
 beforeAll(async () => {
@@ -87,14 +88,14 @@ describe('a Site Admin', () => {
     });
   });
 
-  it('requests a two-person action, which another Site Admin or an Auditor decides, never the requester', async () => {
+  it('requests a two-person action, which another Site Admin or an Auditor decides, or the requester only after a warning', async () => {
     const url = `/v1/admin/elections/${await draft(site)}`;
     const roll = await api.call('POST', `${url}/roll`, site, { reason: 'roll for 2026' });
     expect(roll).toMatchObject({ status: 201, body: { status: 'pending', count: 1 } });
     const id = roll.body.approvalId as string;
 
-    expect(await decide(site, id)).toMatchObject({ status: 403, body: { detail: expect.stringMatching(/different person/) } });
-    expect(await decide(site, id, 'reject')).toMatchObject({ status: 403, body: { detail: expect.stringMatching(/different person/) } });
+    // Their own approval is refused with the warning until they confirm it (self-approval.int.test.ts goes on from here).
+    expect(await decide(site, id)).toMatchObject({ status: 409, body: { type: PROBLEM_TYPES.ownRequestUnconfirmed, detail: expect.stringMatching(/not recommended/) } });
     expect((await api.call('GET', url, site)).body.roll.status).toBe('pending');
 
     // Another Site Admin decides it, as an Auditor would, and the ledger names them.

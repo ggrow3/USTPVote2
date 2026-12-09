@@ -232,8 +232,21 @@ export {
   checkCanChangeRole,
   checkCanDeleteAccount,
   checkCanDeleteTestVoters,
+  checkOwnRequestConfirmed,
+  decidesOwnRequests,
+  isOwnRequest,
+  selfApprovalOf,
+  selfApprovalWarning,
+  SELF_APPROVAL,
 } from './approvals.js';
-export type { TwoPersonAction, Actor, PendingApproval } from './approvals.js';
+export type { TwoPersonAction, Actor, PendingApproval, SelfApproval } from './approvals.js';
+export {
+  SELF_APPROVED_STEP_NAMES,
+  SELF_APPROVAL_ENTRY_TYPES,
+  SELF_APPROVAL_PUBLIC_WARNING,
+  selfApprovedStepsText,
+  selfApprovalProblems,
+} from './self-approvals.js';
 export { Collections, ElectionCollections, NOTICE_RECIPIENTS, electionDocPath, sequenceId } from './collections.js';
 export type { ElectionCollection } from './collections.js';
 export {
@@ -289,6 +302,7 @@ export {
 export type {
   Secrecy,
   ElectionRecord,
+  ElectionSelfApproval,
   ContestRecord,
   CandidateRecord,
   ProposalSnapshotRecord,

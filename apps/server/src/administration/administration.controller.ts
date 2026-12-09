@@ -2,12 +2,12 @@ import { Body, ConflictException, Controller, Get, Param, Post, Put, Query } fro
 import {
   ADMIN_SIGN_IN_PROVIDER,
   Collections,
-  decisionSchema,
+  approvalDecisionSchema,
   roleChangeSchema,
   ROLES,
   SIGN_IN_PROVIDERS,
   signInMethodsSchema,
-  type DecisionInput,
+  type ApprovalDecisionInput,
   type RoleChangeInput,
   type SignInMethodRecord,
   type SignInMethodsInput,
@@ -45,9 +45,16 @@ export class ApprovalsController {
     return this.approvals.list(parseQuery(z.enum(['pending', 'rejected', 'executed']).default('pending'), status, 'status'));
   }
 
+  /** Requests their own requester approved, a Site Admin (design §10.2): shown under a warning. */
+  @Get('approvals/self-approved')
+  @Roles(...ROLES)
+  selfApproved() {
+    return this.approvals.selfApproved();
+  }
+
   @Post('approvals/:id/decision')
   @Roles(...ROLES)
-  decide(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body(new ZodPipe(decisionSchema)) body: DecisionInput) {
+  decide(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body(new ZodPipe(approvalDecisionSchema)) body: ApprovalDecisionInput) {
     return this.approvals.decide(ctx, id, body);
   }
 }

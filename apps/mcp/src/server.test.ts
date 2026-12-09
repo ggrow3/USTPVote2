@@ -177,12 +177,30 @@ describe('the MCP tools', () => {
       const { call } = await connect(serve(await buildWorld()).fetchFn);
       const answer = await call('get_audit_report', { election_id: ELECTION_ID });
       const audit = report(answer);
-      expect(audit).toEqual({ verified: true, passed: expect.any(Number), failed: 0, pending: expect.any(Number) });
+      expect(audit).toEqual({ verified: true, passed: expect.any(Number), failed: 0, pending: expect.any(Number), warnings: 0 });
       expect(audit.passed).toBeGreaterThan(5);
       const text = texts(answer)[1]!;
       expect(text).toMatch(new RegExp(`^USTP Vote audit report: ${SITE}, election ${ELECTION_ID}, `));
       expect(text).toContain('Election: Committee Elections');
       expect(text).toMatch(/VERIFIED: \d+ passed, 0 failed, \d+ pending$/);
+    });
+
+    it('warn, never fail, when a Site Admin approved their own request, and the status says which steps', async () => {
+      const { call } = await connect(serve(await buildWorld({ selfApproved: true })).fetchFn);
+      const answer = await call('get_audit_report', { election_id: ELECTION_ID });
+      expect(report(answer)).toMatchObject({ verified: true, failed: 0, warnings: 2 });
+      const text = texts(answer)[1]!;
+      expect(text).toContain('[WARN] Approved by the person who requested it, a Site Admin: approving the voter roll (ledger entry 3), scheduling (entry 5)');
+      expect(text).toContain('no independent Auditor checked them');
+      expect(text).toMatch(/VERIFIED WITH WARNINGS: \d+ passed, 0 failed, \d+ pending, 2 warnings$/);
+      const status = report(await call('get_election_status', { election_id: ELECTION_ID }));
+      expect(status.selfApprovals).toEqual({
+        warning: expect.stringContaining('no independent Auditor checked them'),
+        steps: [
+          { step: 'approving the voter roll', ledgerSeq: 3, approvedAt: expect.any(String) },
+          { step: 'scheduling', ledgerSeq: 5, approvedAt: expect.any(String) },
+        ],
+      });
     });
 
     it('verify the whole ledger and every public entry without an election', async () => {

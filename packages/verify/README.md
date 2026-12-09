@@ -27,7 +27,9 @@ Inside the workspace the `ustp-verify` bin works too (`npx ustp-verify ...`).
 
 The report lists findings by section. `[ ok ]` passed. `[FAIL]` failed. `[wait]` cannot be checked yet and is not a
 failure: the worker seals, blocks, signs and anchors on each tick (once a minute in production), so re-run shortly.
-`[info]` is context.
+`[info]` is context. `[WARN]` passed with a warning, which never makes the run fail: today only a step the Site
+Admin who requested it approved themselves, with no independent Auditor (design §10.2). The last line then reads
+"VERIFIED WITH WARNINGS" and counts them.
 
 **Exit codes:** `0` nothing failed (some steps may be waiting), `1` at least one check failed, `2` the checks could not
 run (bad arguments, an unreadable file, an api that is unreachable or answers 5xx).
@@ -76,6 +78,8 @@ Every entry covered by a verified block is requested; private ones answer 404. F
   entry of a block is its `headEntryHash`);
 - neighbouring public entries link by `prevHash`.
 
+Entries marked `selfApproval` (a Site Admin approved their own request, design §10.2) are listed as one `[WARN]`.
+
 *Does not prove:* that the api has not withheld a public entry by answering 404 for it. The election checks below catch
 withheld entries where the record implies them: lifecycle steps, rolls and sealed blocks.
 
@@ -110,6 +114,9 @@ withheld entries where the record implies them: lifecycle steps, rolls and seale
   block has ballots. Secret parts name no voter. Roll-call parts name their voter, each voter answers a contest once,
   the voters match the ballot count, and nobody appears in two blocks. While voting is open the contents are `wait`;
   after close, an api that still withholds them fails.
+- **Self-approvals.** The record's `selfApprovals` and the election's ledger entries marked `selfApproval` agree both
+  ways (one the other omits fails; one not yet in a verified block waits), and then each is reported as a `[WARN]`:
+  "Approved by the person who requested it, a Site Admin", with the steps and their entries.
 
 *Does not prove:*
 - "Sealed ballots = participation records" and "every participant is on the roll" (invariant 1 in full). Participation
@@ -143,8 +150,11 @@ Runs `checkResults` from ustp-domain, the same check the results page runs (desi
 Before the tally the section says the results are not published yet (404, or 409 while the sealed contents are
 withheld). A bundle that cannot be read is a failure.
 
-*Does not prove:* that the results are certified (two-person certification arrives with M4b), or anything the receipt
-and election checks above do not.
+Certified results add the `results.certified` entry, in a verified block. When the Site Admin who requested
+certification approved it, the step says so and is a `[WARN]`.
+
+*Does not prove:* that a second person checked anything a Site Admin approved themselves, or anything the receipt and
+election checks above do not.
 
 ### Bylaws amendments (with `--election`, when its proposals amend the bylaws)
 

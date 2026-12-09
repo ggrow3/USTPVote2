@@ -172,6 +172,7 @@ export interface PublicElection {
     | 'certifiedAt'
     | 'poolKeyDestroyedAt'
     | 'cancelledAt'
+    | 'selfApprovals'
   >;
   readonly definition: ElectionDefinition;
   readonly roll: {

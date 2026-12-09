@@ -59,6 +59,21 @@ describe('verify against an api', () => {
     expect(titles(sections)).toEqual(['Ledger', 'Public ledger entries']);
   });
 
+  it('verifies a Site Admin’s self-approvals with warnings, never failures (design §10.2)', async () => {
+    const w = await buildWorld({ selfApproved: true });
+    const sections = await verify(new PublicApi('http://api.test', fakeFetch(w)), { electionId: ELECTION_ID });
+    expect(hasFailures(sections)).toBe(false);
+    const report = formatReport('test', sections);
+    expect(report).toContain('[WARN] 2 public entries record a Site Admin approving their own request');
+    expect(report).toContain('[WARN] Approved by the person who requested it, a Site Admin: approving the voter roll (ledger entry 3), scheduling (entry 5)');
+    expect(report).toMatch(/VERIFIED WITH WARNINGS: \d+ passed, 0 failed, 0 pending, 2 warnings$/);
+    // Without any, the summary is as before.
+    const plain = await buildWorld();
+    expect(formatReport('test', await verify(new PublicApi('http://api.test', fakeFetch(plain)), { electionId: ELECTION_ID }))).toMatch(
+      /VERIFIED: \d+ passed, 0 failed, 0 pending$/,
+    );
+  });
+
   it('stops on an api it cannot read', async () => {
     const down: typeof fetch = async () => {
       throw new TypeError('fetch failed');

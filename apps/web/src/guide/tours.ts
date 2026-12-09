@@ -31,32 +31,38 @@ const SITE_ADMIN_SIGN_IN_TODO = [
 const ADMIN_ELECTIONS = { page: '/admin', tab: 'elections', title: 'Admin › Elections' } as const;
 
 /**
- * Testing alone (design §10.4): nobody decides their own requests, so someone rehearsing alone switches this tab to the
- * Test Auditor, decides the request as it in Admin › Approvals, and switches back. `request` is the request as the
- * Approvals list names it. A Site Admin starts as themselves; someone following the Election Admin's walkthrough may be
- * acting as the Test Election Admin, or be a Site Admin acting as an Election Admin themselves. An approval needs a
- * sign-in in the last 15 minutes, and a persona has no login: the site asks the person acting to confirm their own.
+ * Testing alone (design §10.4): an Election Admin never decides their own requests, so someone rehearsing the Election
+ * Admin's walkthrough alone switches this tab to the Test Auditor, decides the request as it in Admin › Approvals, and
+ * switches back. `request` is the request as the Approvals list names it. Someone following it may be acting as the Test
+ * Election Admin, or be a Site Admin acting as an Election Admin themselves, who since design §10.2's exception needs no
+ * persona: they approve their own request after a warning. An approval needs a sign-in in the last 15 minutes, and a
+ * persona has no login: the site asks the person acting to confirm their own.
  */
 const CONFIRM_AS_YOURSELF =
   'If the site asks you to “Confirm it is you”, it means you, not the Test Auditor, which has no login: enter your own password, or sign in with Google again, and your authenticator code if you have one.';
 
-function approveAsTestAuditor(request: string, from: 'site_admin' | 'election_admin'): string[] {
-  const become =
-    from === 'site_admin'
-      ? 'Open Admin › Testing and press “Act as” beside Test Auditor. The yellow bar at the top now says you are acting as it.'
-      : 'Make this tab the Test Auditor. Acting as the Test Election Admin, press “Switch persona” in the yellow bar at the top and choose Test Auditor. As yourself, a Site Admin, open Admin › Testing and press “Act as” beside Test Auditor.';
-  const back =
-    from === 'site_admin'
-      ? 'Press “Stop acting” in the yellow bar: you are yourself again.'
-      : 'Switch back the way you came: “Switch persona” and Test Election Admin, or “Stop acting”.';
+function approveAsTestAuditor(request: string): string[] {
   return [
-    become,
+    'Make this tab the Test Auditor: acting as the Test Election Admin, press “Switch persona” in the yellow bar at the top and choose Test Auditor.',
     `Open Approvals in the admin menu. On ${request}, press “Approve”, write a reason and press OK.`,
     CONFIRM_AS_YOURSELF,
-    back,
+    'Switch back the way you came: “Switch persona” and Test Election Admin.',
     'Press Open in this walkthrough’s panel to come back to the election, and carry on.',
+    `Following this as yourself, a Site Admin? You need no persona: approve your own request in Admin › Approvals, press “Approve anyway” after the warning, and write a reason. The record shows you approved it yourself.`,
   ];
 }
+
+/**
+ * A Site Admin approving their own request (design §10.2): allowed after a warning, and shown wherever the election is.
+ * `request` is the request as the Approvals list names it.
+ */
+function approveYourOwn(request: string): string {
+  return `To approve it yourself, open Approvals in the admin menu, press “Approve” on ${request}, read the warning “Approve your own request?”, press “Approve anyway”, write a reason and press OK. An Auditor or another Site Admin approving it instead is better.`;
+}
+
+/** What a Site Admin's self-approval leaves on the record (design §10.2). */
+const SELF_APPROVAL_TRAIL =
+  'Approving your own request is allowed for Site Admins only, and never hidden: the audit ledger marks it “self-approved”, and the election’s “Where this election is” card and its public results show a warning saying a Site Admin approved their own request.';
 
 /** Steps on an election's own pages are reached from the elections list, until the walkthrough has seen one. */
 const PICK_FROM_LIST = {
@@ -315,7 +321,7 @@ const electionAdmin: readonly TourStep[] = [
       'An Auditor, or a Site Admin, approves it next; the worker signs the roll within a minute after.',
     ],
     notes: ['On a test deployment, “Request rehearsal roll” takes test voters only, for practice.'],
-    rehearse: approveAsTestAuditor('“approve a rehearsal roll” (or “approve the voter roll”)', 'election_admin'),
+    rehearse: approveAsTestAuditor('“approve a rehearsal roll” (or “approve the voter roll”)'),
   },
   {
     id: 'approvals',
@@ -328,7 +334,7 @@ const electionAdmin: readonly TourStep[] = [
       'Come back to the editor once an Auditor or a Site Admin has decided it.',
     ],
     notes: ['You cannot decide your own requests: an Auditor or a Site Admin does.', 'Requests expire after 7 days.'],
-    rehearse: approveAsTestAuditor('your request', 'election_admin'),
+    rehearse: approveAsTestAuditor('your request'),
   },
   {
     id: 'schedule',
@@ -342,7 +348,7 @@ const electionAdmin: readonly TourStep[] = [
       'Wait for an Auditor or a Site Admin to approve it. The election is then scheduled.',
     ],
     notes: ['Voting must still open in the future when the Auditor approves.'],
-    rehearse: approveAsTestAuditor('“schedule the election”', 'election_admin'),
+    rehearse: approveAsTestAuditor('“schedule the election”'),
   },
   {
     id: 'open',
@@ -377,7 +383,7 @@ const electionAdmin: readonly TourStep[] = [
     notes: [
       'A cancelled election nobody voted in can be deleted for good: “Delete election”, with a reason and a recent sign-in.',
     ],
-    rehearse: approveAsTestAuditor('“certify the results”', 'election_admin'),
+    rehearse: approveAsTestAuditor('“certify the results”'),
   },
   RESULTS_STEP,
 ];
@@ -413,7 +419,7 @@ const auditor: readonly TourStep[] = [
       'Approve and Reject are greyed out on your own requests and on requests about your own account.',
       'If your sign-in is more than 15 minutes old, the site first asks you to confirm it is you and for an authenticator code.',
       'Requests expire after 7 days.',
-      'Site Admins decide these requests too, but never their own.',
+      'Site Admins decide these requests too, and may approve their own after a warning: the ledger marks it “self-approved”, and the election’s page and public results say so.',
     ],
     rehearse: [
       'Nothing waiting? The requests come from the Test Election Admin: press “Switch persona” in the yellow bar, choose Test Election Admin and make one in the election editor, such as “Request rehearsal roll”.',
@@ -528,8 +534,9 @@ const auditor: readonly TourStep[] = [
 ];
 
 /**
- * A Site Admin acts as every role but System Admin (design §10.1), so runs a whole election: the Election Admin's part
- * as themselves, and the Auditor's for requests someone else made. Only their own requests wait on another person.
+ * A Site Admin acts as every role but System Admin (design §10.1), so runs a whole election alone: the Election Admin's
+ * part as themselves, and the Auditor's, their own requests included after a warning (§10.2). Someone else approving
+ * them is better, and each step says so; a self-approval is marked wherever the election is shown.
  */
 const siteAdmin: readonly TourStep[] = [
   {
@@ -570,9 +577,9 @@ const siteAdmin: readonly TourStep[] = [
     todo: NEW_ELECTION_TODO,
     notes: ['To work on an election already listed, press it.', 'To tie a contest to an office, define the office first in Admin › Offices.'],
     rehearse: [
-      'Get the test personas ready first: open Admin › Testing and press “Create admin personas” if none are listed, then “Add voters” for the test voters of a rehearsal roll.',
+      'For a rehearsal roll, get test voters ready first: open Admin › Testing and press “Add voters”.',
       'No Testing in your admin menu? A System Admin shows it to Site Admins in Admin › Navigation.',
-      'You build the election and make every request as yourself. Nobody approves their own requests, so each step that waits on an approval says when to act as the Test Auditor and when to stop.',
+      'You build the election, make every request and can approve each one yourself, after a warning: no persona needed. You act as test voters only to vote.',
     ],
   },
   BUILD_STEP,
@@ -584,30 +591,33 @@ const siteAdmin: readonly TourStep[] = [
     page: '/admin/elections/:election',
     pick: PICK_FROM_LIST,
     about:
-      'A snapshot of every Active member now. Someone other than you approves it, an Auditor or another Site Admin, before the election can be scheduled.',
+      'A snapshot of every Active member now. It must be approved before the election can be scheduled: best by an Auditor or another Site Admin, or by you.',
     todo: [
       'On the “Voter roll” card, press “Request roll snapshot”, give a reason and send it. On a test deployment, “Request rehearsal roll” takes test voters only.',
-      'Wait for an Auditor or another Site Admin to approve it. The worker signs the roll within a minute after.',
+      'Have an Auditor or another Site Admin approve it, or approve it yourself in Admin › Approvals (the next step). The worker signs the roll within a minute after.',
     ],
-    notes: ['You cannot approve your own request: Admin › Approvals says “You requested this; another admin must decide.”'],
-    rehearse: approveAsTestAuditor('“approve a rehearsal roll” (or “approve the voter roll”)', 'site_admin'),
+    notes: [SELF_APPROVAL_TRAIL],
   },
   {
     id: 'approvals',
     title: 'Admin › Approvals',
     page: '/admin',
     tab: 'approvals',
-    about: 'Every two-person request waiting for a decision. You decide them as an Auditor does, all but your own.',
+    about:
+      'Every two-person request waiting for a decision. You decide them as an Auditor does, your own included: auditing your own election is not recommended, but a Site Admin may.',
     todo: [
-      'Find your request and see that it is waiting: it says “You requested this; another admin must decide.” “Review” opens what it is about.',
-      'Requests someone else made, you may decide: check them as the Auditor walkthrough says, then press “Approve” or “Reject” and give a reason.',
+      'Find your request: it is highlighted and says “You requested this. As a Site Admin you may decide it yourself”. “Review” opens what it is about.',
+      approveYourOwn('it'),
+      'Requests someone else made, you decide as the Auditor walkthrough says: check them, then press “Approve” or “Reject” and give a reason.',
     ],
     notes: [
+      SELF_APPROVAL_TRAIL,
+      'Your self-approvals are listed here too, under “Approved by the person who requested them”.',
+      'Pressing “Reject” on your own request takes it back, with no warning, so you can request it again.',
       'You never decide a request about your own account, nor one in an election you stand in.',
       'If your sign-in is more than 15 minutes old, the site first asks you to confirm it is you.',
       'Requests expire after 7 days. Role changes are not here: make them in Admin › People, where they take effect at once.',
     ],
-    rehearse: approveAsTestAuditor('your request', 'site_admin'),
   },
   {
     id: 'schedule',
@@ -615,14 +625,13 @@ const siteAdmin: readonly TourStep[] = [
     page: '/admin/elections/:election',
     pick: PICK_FROM_LIST,
     about:
-      'Scheduling freezes this exact ballot and roll once someone else approves it. Voting then opens by itself at the set time.',
+      'Scheduling freezes this exact ballot and roll once it is approved, by someone else or by you. Voting then opens by itself at the set time.',
     todo: [
       'Once the roll is approved and nothing stops scheduling, press “Request scheduling” and give a reason.',
       'Do not edit the ballot after that: any edit voids the request.',
-      'Wait for an Auditor or another Site Admin to approve it. The election is then scheduled.',
+      `Have an Auditor or another Site Admin approve it. ${approveYourOwn('“schedule the election”')} The election is then scheduled.`,
     ],
-    notes: ['Voting must still open in the future when the request is approved.'],
-    rehearse: approveAsTestAuditor('“schedule the election”', 'site_admin'),
+    notes: ['Voting must still open in the future when the request is approved.', SELF_APPROVAL_TRAIL],
   },
   {
     id: 'open',
@@ -636,11 +645,11 @@ const siteAdmin: readonly TourStep[] = [
     ],
     notes: [
       'About a day before voting closes, those who have not voted get a reminder.',
-      'To stop a scheduled or open election, press “Cancel election” with a reason: someone else must approve it. A draft is cancelled at once.',
+      `To stop a scheduled or open election, press “Cancel election” with a reason, and have someone else approve it. ${approveYourOwn('“cancel the election”')} A draft is cancelled at once.`,
     ],
     rehearse: [
       'To vote as test voters on a rehearsal roll: open Admin › Testing, press “Act as” beside a Test Voter, then “Vote now” on its ballot. “Switch persona” in the yellow bar moves to the next voter. Press “Stop acting” when they have voted.',
-      'To cancel the election instead: after “Cancel election”, press “Act as” beside Test Auditor in Admin › Testing, open Approvals in the admin menu, press “Approve” on “cancel the election”, write a reason and press OK (and confirm it is you with your own sign-in if asked), then press “Stop acting”.',
+      'Approve requests as yourself, not while acting: a test persona never approves its own request.',
     ],
   },
   {
@@ -651,15 +660,21 @@ const siteAdmin: readonly TourStep[] = [
     about: 'When voting closes, the worker seals and counts the ballots and publishes provisional results, usually within a minute.',
     todo: [
       'On the “Results” card, press “View results” and read them.',
-      'Back in the editor, press “Request certification” with a reason: someone else certifies exactly these provisional results.',
+      'Back in the editor, press “Request certification” with a reason: exactly these provisional results are certified once it is approved.',
+      `Have an Auditor or another Site Admin certify them: certifying your own election is not recommended. ${approveYourOwn('“certify the results”')}`,
       'Once approved, the results are certified, and winners of contests that fill an office start their terms.',
     ],
     notes: [
+      'Certified by you alone, the public results say they were certified by the Site Admin who requested it, without an independent Auditor, and list every step you approved yourself.',
       'A cancelled election nobody voted in can be deleted for good: “Delete election”, with a reason and a recent sign-in.',
     ],
-    rehearse: approveAsTestAuditor('“certify the results”', 'site_admin'),
   },
-  RESULTS_STEP,
+  {
+    ...RESULTS_STEP,
+    notes: [
+      'Steps you approved yourself pass with a warning under “How these results were checked”, and a warning above says “Approved by the person who requested it”: the re-count does not depend on who approved them.',
+    ],
+  },
 ];
 
 /**
@@ -870,7 +885,7 @@ const siteAdminSite: readonly TourStep[] = [
       'Press “Approve” or “Reject” and give a reason. Approving carries the action out at once.',
     ],
     notes: [
-      'You never decide your own request: it says “You requested this; another admin must decide.”',
+      `Your own requests you may approve too, after the warning “Approve your own request?” and “Approve anyway”: not recommended. ${SELF_APPROVAL_TRAIL}`,
       'If your sign-in is more than 15 minutes old, the site first asks you to confirm it is you.',
       'Requests expire after 7 days. Role changes and emails to members are not here: see Admin › People and Admin › Email.',
     ],
@@ -885,7 +900,10 @@ const siteAdminSite: readonly TourStep[] = [
       'Press “Verify ledger”: the server checks every entry, block, signature and anchor.',
       'Read the entries to see who did what, when and why. “Load more” shows the next 50.',
     ],
-    notes: ['Nothing here can be edited or removed, by anyone.'],
+    notes: [
+      'Nothing here can be edited or removed, by anyone.',
+      'Entries marked “self-approved” record a Site Admin approving their own request; a banner above the table lists them.',
+    ],
   },
   {
     id: 'forum',
@@ -1080,7 +1098,7 @@ const siteAdminSite: readonly TourStep[] = [
       'Under “Test personas”, press “Create admin personas” if none are listed, then set “Test voters to add” and press “Add voters”.',
       'Press “Act as” beside a persona: this tab is now them, and the yellow bar at the top says so. “Switch persona” changes to another, and “Stop acting” makes you yourself again.',
       'On the “Demo election” card, set when “Voting opens” and how long “Voting lasts”, and press “Create demo election”.',
-      'Follow “Rehearse an election” on the page, or the Site Admin walkthrough, whose steps say when to act as the Test Auditor.',
+      'Follow “Rehearse an election” on the page, or the Site Admin walkthrough: you approve your own requests yourself, and act as test voters to vote.',
     ],
     notes: [
       'Rehearsals email nobody, and their elections are marked as rehearsals.',
@@ -1131,7 +1149,7 @@ export const TOURS: Readonly<Record<TourId, Tour>> = {
   site_admin: {
     id: 'site_admin',
     title: 'Site Admin',
-    who: 'A Site Admin running a whole election: the Election Admin’s part as themselves, the approvals by someone else.',
+    who: 'A Site Admin running a whole election: the Election Admin’s part, and approving their own requests after a warning, though someone else approving them is better.',
     role: 'site_admin',
     steps: siteAdmin,
   },

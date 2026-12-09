@@ -8,12 +8,14 @@ let closed: World;
 let open: World;
 let rollCall: World;
 let rehearsal: World;
+let selfApproved: World;
 beforeAll(async () => {
-  [closed, open, rollCall, rehearsal] = await Promise.all([
+  [closed, open, rollCall, rehearsal, selfApproved] = await Promise.all([
     buildWorld(),
     buildWorld({ closed: false }),
     buildWorld({ secrecy: 'open' }),
     buildWorld({ rehearsal: true }),
+    buildWorld({ selfApproved: true }),
   ]);
 });
 
@@ -30,6 +32,40 @@ function evidence(w: World, change: Partial<ElectionEvidence> = {}): ElectionEvi
 const withRecord = (w: World, change: (r: PublicElection) => PublicElection) => evidence(w, { record: change(structuredClone(w.record)) });
 const statusOf = (findings: readonly Finding[], label: string) => findings.find((f) => f.label.startsWith(label))?.status;
 const failed = (findings: readonly Finding[]) => findings.filter((f) => f.status === 'fail').map((f) => f.label);
+
+describe('an election a Site Admin approved steps of on their own request (design §10.2)', () => {
+  const SELF = 'Approved by the person who requested it, a Site Admin';
+
+  it('verifies, with a warning naming each step, and says nothing of the kind otherwise', async () => {
+    const findings = await checkElection(evidence(selfApproved));
+    expect(failed(findings)).toEqual([]);
+    const warning = findings.find((f) => f.label.startsWith(SELF))!;
+    expect(warning).toMatchObject({
+      status: 'warn',
+      label: `${SELF}: approving the voter roll (ledger entry 3), scheduling (entry 5)`,
+      detail: expect.stringContaining('no independent Auditor checked them'),
+    });
+    expect((await checkElection(evidence(closed))).some((f) => f.label.startsWith(SELF))).toBe(false);
+  });
+
+  it('fails a record that hides a self-approval the ledger marks, or lists one the ledger does not', async () => {
+    const hidden = await checkElection(withRecord(selfApproved, (r) => ({ ...r, election: { ...r.election, selfApprovals: undefined } })));
+    const fails = hidden.filter((f) => f.status === 'fail');
+    expect(fails).toHaveLength(1);
+    expect(fails[0]!.detail).toContain('ledger entry 3 (roll.approved) records a self-approval the election record leaves out');
+    expect(fails[0]!.detail).toContain('ledger entry 5 (election.scheduled) records a self-approval');
+
+    const claimed = await checkElection(
+      withRecord(closed, (r) => ({
+        ...r,
+        election: { ...r.election, selfApprovals: [{ action: 'roll.approve', approvalId: 'approval-1', ledgerSeq: 3, approvedAt: r.election.opensAt }] },
+      })),
+    );
+    expect(claimed.filter((f) => f.status === 'fail').map((f) => f.detail)).toEqual([
+      'approving the voter roll: ledger entry 3 does not record a self-approval',
+    ]);
+  });
+});
 
 describe('a published election', () => {
   it('verifies end to end once closed: definition, history, signed roll, summaries, contents, counts', async () => {

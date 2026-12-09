@@ -2,6 +2,8 @@ import {
   checkResults,
   comparedPercents,
   isRehearsalRoll,
+  SELF_APPROVAL_PUBLIC_WARNING,
+  SELF_APPROVED_STEP_NAMES,
   percent,
   resultsSynopsis,
   type ElectionState,
@@ -157,6 +159,7 @@ export class ElectionReports {
         ...(c.candidates.length > 0 && { candidates: c.candidates.map((k) => k.name) }),
       })),
       ballotsSealed: record.ballotsSealed,
+      ...selfApprovalsOf(record),
       results: record.results && {
         status: record.results.status,
         resultsHash: record.results.resultsHash,
@@ -247,8 +250,11 @@ export class ElectionReports {
       status: results.status,
       statusMeaning:
         results.status === 'certified'
-          ? 'certified by two Election Admins: final'
-          : 'provisional: counted, signed and ledgered by the system, not yet certified by two Election Admins',
+          ? record.election.selfApprovals?.some((s) => s.action === 'election.certify')
+            ? 'certified by the Site Admin who also requested it, without an independent Auditor: final, but see selfApprovals'
+            : 'certified by two people, an Election Admin and an Auditor: final'
+          : 'provisional: counted, signed and ledgered by the system, not yet certified',
+      ...selfApprovalsOf(record),
       resultsHash: results.resultsHash,
       rehearsal: isRehearsalRoll(record.roll?.criteria),
       verification: await this.verifyResults(record, results),
@@ -270,7 +276,10 @@ export class ElectionReports {
     ]);
     if (!blocks) return { status: 'failed' as const, steps: [{ label: 'Sealed blocks published', ok: false }] };
     const check = await checkResults({ election: record, results, blocks, keys, ledger, anchor, certification });
-    return { status: check.status, steps: check.steps.map(({ label, ok, detail }) => ({ label, ok, ...(detail && { detail }) })) };
+    return {
+      status: check.status,
+      steps: check.steps.map(({ label, ok, detail, warning }) => ({ label, ok, ...(detail && { detail }), ...(warning && { warning }) })),
+    };
   }
 
   /**
@@ -281,11 +290,12 @@ export class ElectionReports {
     const electionId = input ? electionIdFrom(input) : undefined;
     const checkedAt = new Date().toISOString();
     const sections: Section[] = await verify(this.api, electionId ? { electionId } : { scanEntries: true });
-    const counts = { passed: 0, failed: 0, pending: 0 };
+    const counts = { passed: 0, failed: 0, pending: 0, warnings: 0 };
     for (const f of sections.flatMap((s) => s.findings)) {
       if (f.status === 'pass') counts.passed++;
       else if (f.status === 'fail') counts.failed++;
       else if (f.status === 'pending') counts.pending++;
+      else if (f.status === 'warn') counts.warnings++;
     }
     return {
       verified: !hasFailures(sections),
@@ -293,6 +303,21 @@ export class ElectionReports {
       report: formatReport(`USTP Vote audit report: ${this.site}${electionId ? `, election ${electionId}` : ''}, ${checkedAt}`, sections),
     };
   }
+}
+
+/**
+ * Steps of the election a Site Admin approved on their own request (design §10.2), with the warning that goes with
+ * them; nothing when there are none.
+ */
+function selfApprovalsOf({ election }: PublicElection) {
+  const steps = election.selfApprovals ?? [];
+  if (!steps.length) return {};
+  return {
+    selfApprovals: {
+      warning: SELF_APPROVAL_PUBLIC_WARNING,
+      steps: steps.map((s) => ({ step: SELF_APPROVED_STEP_NAMES[s.action] ?? s.action, ledgerSeq: s.ledgerSeq, approvedAt: s.approvedAt })),
+    },
+  };
 }
 
 const BASE = { yes_no: 'of yes + no votes', yes_no_abstain: 'of all ballots in the contest', roll: 'of the whole roll' } as const;
@@ -324,7 +349,7 @@ function stage({ election, results }: PublicElection): string {
     case 'closed':
       if (!election.sealedAt) return `voting closed ${election.closedAt ?? election.closesAt}; the last ballots are being sealed`;
       if (!results) return 'every ballot is sealed; the results are being counted';
-      return `provisional results published ${results.computedAt}; awaiting certification by two Election Admins`;
+      return `provisional results published ${results.computedAt}; awaiting certification`;
     case 'certified':
       return `results certified ${election.certifiedAt ?? ''}`.trim();
     case 'cancelled':

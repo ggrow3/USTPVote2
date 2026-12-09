@@ -1,7 +1,14 @@
 import { blockHash, recordHash, verifyInclusionHex } from 'ustp-audit';
-import { isPublicLedgerEvent, type LedgerBlockRecord, type LedgerEntry, type PublicLedgerEntry } from 'ustp-domain';
-import { info, problemsFinding, type Finding } from './report.js';
-import { attempt } from './util.js';
+import {
+  isPublicLedgerEvent,
+  SELF_APPROVAL_PUBLIC_WARNING,
+  selfApprovalOf,
+  type LedgerBlockRecord,
+  type LedgerEntry,
+  type PublicLedgerEntry,
+} from 'ustp-domain';
+import { info, problemsFinding, warn, type Finding } from './report.js';
+import { attempt, ranges } from './util.js';
 
 /**
  * Public ledger entries (design §8.2): each comes with the block that covers it and an RFC 9162 inclusion proof. An
@@ -92,6 +99,22 @@ export function checkEntryScan(
         problems,
         'neighbouring public entries also link by prevHash',
       ),
+      ...selfApprovalFindings(entries),
     ],
   };
+}
+
+/**
+ * Public entries recording what a Site Admin approved on their own request (design §10.2), anywhere in the ledger:
+ * allowed, so a warning, never a failure.
+ */
+export function selfApprovalFindings(entries: ReadonlyMap<number, PublicLedgerEntry>): Finding[] {
+  const marked = [...entries.values()].filter((p) => selfApprovalOf(p.entry.payload)).map((p) => p.entry.seq).sort((a, b) => a - b);
+  if (!marked.length) return [];
+  return [
+    warn(
+      `${marked.length === 1 ? '1 public entry records' : `${marked.length} public entries record`} a Site Admin approving their own request`,
+      `entries ${ranges(marked)}\n${SELF_APPROVAL_PUBLIC_WARNING}`,
+    ),
+  ];
 }

@@ -52,7 +52,7 @@ marks it; decisions that belong to USTP (bylaws, policy) are collected in [§18 
 | Voter | Vote once, see own receipt | Vote twice; vote without being on the frozen roll | `transaction.create()` on `participation/{accountId}`; roll check in the same request |
 | Member / public observer | Read published blocks, results, anchors | Link a ballot to a voter | Sealed blocks carry no voter IDs, ordered by random commitment, ≥ k ballots each |
 | Firestore reader (insider with DB access, leaked backup/export/PITR) | See *who* voted and when | See *how* anyone voted, during or after the election | Pool entries are KMS-encrypted; pool key version destroyed after certification ([§7.3](#73-ballot-pool-encryption)) |
-| Single administrator | Act within their role; a System Admin can grant or revoke any role, System Admin and Auditor included, alone; a Membership or Election Admin can define or change an office alone | Approve their own request; certify, freeze a roll, appoint to an office or end a term of office alone; change their own roles; change roles or offices unrecorded | Two-person rule; role and office changes in the ledger ([§10](#10-administration-and-separation-of-duties)) |
+| Single administrator | Act within their role; a System Admin can grant or revoke any role, System Admin and Auditor included, alone; a Membership or Election Admin can define or change an office alone; **a Site Admin can approve their own two-person request after a warning, so can approve a roll, schedule, cancel and certify an election alone** | Approve their own request (unless a Site Admin); certify, freeze a roll, appoint to an office or end a term of office alone (unless a Site Admin); approve their own request unseen; change their own roles; change roles or offices unrecorded | Two-person rule; a Site Admin's own approvals marked in the ledger, on the public election record and in every results check ([§10.2](#102-two-person-rule)); role and office changes in the ledger ([§10](#10-administration-and-separation-of-duties)) |
 | Anyone with write access to the DB | Edit documents out of band | Do so undetected | Ledger hash chain, KMS-signed blocks, WORM anchors in Bucket Lock ([§8](#8-audit-ledger-hash-chain-merkle-blocks-anchors)) |
 | GCP project owner / deployer | Deploy new code, change IAM | Rewrite already-anchored history | Bucket Lock; recommended public mirroring of anchors; Binary Authorization; reviewed deploys |
 | Release workflow (GitHub Actions as `ustp-release`) | Build, attest and run any code on `main` | Change IAM, read Firestore, use the signing or ballot-pool keys; run from another branch or workflow | Workload Identity Federation bound to `release.yml` on `main` in one GitHub environment; required reviewers on staging and production; pull-request review of `main` ([§15](#15-environments-deployment-cost)) |
@@ -62,6 +62,18 @@ marks it; decisions that belong to USTP (bylaws, policy) are collected in [§18 
 Secrecy and cast-time integrity therefore rest on the API code being the reviewed code and on nobody being able to
 inspect the running process. Everything *after* the cast — storage, sealing, publication, tallying, certification — is
 verifiable without trusting the operators. Spec §9's "fully consistent" privacy evaluation holds under this assumption.
+
+**One Site Admin can run and certify an election alone** *(added 2026-12-08, the user's decision: "Allow Site Admin to
+audit own election and do all election steps with a warning and a audit trail warning that auditing own election is
+not recommended... but allow it to proceed")*. A Site Admin may approve their own two-person requests after a warning
+(§10.2), so one person can build an election, approve its roll, schedule it and certify its results, or cancel it, with
+nobody else checking any step. The two-person rule now guarantees an independent check only where no Site Admin
+approved their own request, and so rests on who holds Site Admin (granted by System Admins and by other Site Admins,
+§10.1). What is left is visibility: every such approval is marked in the ledger, listed on the election's public
+record, and shown as a warning on the results page, in `checkResults`, in `ustp-verify` and in the MCP audit report,
+which anyone can read. It does not touch how ballots are cast, sealed or counted: the receipts, the sealed blocks and
+the re-count from public data check the same either way. What it removes is the independent look at who may vote (the
+roll), at the contests' rules (scheduling) and at the decision to certify or cancel.
 
 Ballot stuffing by a compromised API is bounded by the roll and is detectable: after close, auditors (and, if USTP
 chooses, members) can see the participation list and any member can report "I did not vote but am listed".
@@ -3773,6 +3785,12 @@ entry = { v, seq, type, at, actor, subject, payload, prevHash }   hash = H(JCS(e
   `position.defined`, `position_term.created`, `position_term.ended` (M4b), `election.deleted`, `member.details_changed`, `member.email_stopped`, `notice.broadcast_requested`, `notice.broadcast_cancelled`,
   `navigation.changed`, `home_quote.changed`, `hub.changed`, `analytics.changed`, `notice.sent`, `notice.delivery_reported`, `notice.resend_requested`, `notice.settings_changed`, `anthropic_key.changed`, `api_key.changed`, `position_term.appointed`, `registration_form.changed`, `first_steps.changed`, `team.changed`, `team.member_changed`, `forum.moderated`, `room.consent_changed`, `room.assistant_switched`, `room.settings_changed`, `room.door_changed`, `candidacy.changed`, `area_contact.changed`, `email_template.changed`, `bills.settings_changed`, `bills.public_changed` (M5; Auditors only). The authoritative list is `LEDGER_EVENT_TYPES` in
   `ustp-domain`.
+- **Self-approval mark** *(added 2026-12-08)*: when a Site Admin approves or rejects their own two-person request
+  (§10.2), the `approval.decided` entry and every entry recording its effect (`roll.approved`, `election.scheduled`,
+  `election.cancelled`, `results.certified` with its `position_term.created` entries, and the office actions'
+  `position.defined`, `position_term.ended` or `position_term.appointed`) carry
+  `selfApproval: { approverIsRequester: true, role: "site_admin" }` in their payload (`SELF_APPROVAL` in
+  `ustp-domain`), so the public entries say so although they do not name the requester.
 - `identity.linked` with `claimed: true` records a member a Membership Admin added signing in for the first time
   (§4, §5.13); their addition is a `member.status_changed` from none to `active` with the admin as actor.
 - `account.deleted` (Auditors only) records an account's deletion (§4): payload `{ email, uid, reason }`, actor the
@@ -3969,7 +3987,12 @@ Certification (two-person, implemented in M4b, §6.1) ledgers `results.certified
 the record `certified` with `certifiedAt` and `certifiedLedgerSeq`; the bundle, its hash and its signature are
 unchanged. For certified results `checkResults` adds the certification: a `results.certified` entry at
 `certifiedLedgerSeq` naming this hash, its inclusion in a ledger block, that block's signature and an anchor. The
-results page, the CLI and the tests pass it that entry.
+results page, the CLI and the tests pass it that entry. *(Added 2026-12-08:)* when the Site Admin who requested a step
+approved it (§10.2), the check says so and passes with a warning, never a failure: the certification step reads
+"Certified by the Site Admin who requested it, without an independent Auditor", and a step "Approved by the person who
+requested it, a Site Admin" names each such step from the record's `selfApprovals` with its ledger entry. A step's
+`warning` (`CheckStep`) carries the text. The certification step fails when the entry's mark and the record's list
+disagree, so neither can hide one.
 
 ## 10. Administration and separation of duties
 
@@ -4037,11 +4060,18 @@ navigation settings (§10.5) follow the same rule, so a Site Admin sees the othe
   Admin **requests** every two-person action (§10.2) as an Election or Membership Admin and **decides** one as an
   Auditor, with no Auditor role granted. What still holds is the rule itself: the approver is a different person than
   the requester and is not the account the action is about (`checkCanApprove`), with a sign-in no older than 15
-  minutes, so one Site Admin never requests and approves alone. What this gives up: two Site Admins can request and
-  approve a roll, a schedule, a certification or a cancellation between them, and since Site Admins grant Site Admin,
-  one person who made a second account a Site Admin could do both halves; an Auditor is no longer the only check on
-  an election. Every request, decision and role grant is ledgered with who did it. (Before this decision the same
-  day's first version kept deciding to people granted Auditor.)
+  minutes. What this gives up: two Site Admins can request and approve a roll, a schedule, a certification or a
+  cancellation between them, and since Site Admins grant Site Admin, one person who made a second account a Site Admin
+  could do both halves; an Auditor is no longer the only check on an election. Every request, decision and role grant
+  is ledgered with who did it. (Before this decision the same day's first version kept deciding to people granted
+  Auditor.)
+- **Their own requests** *(added 2026-12-08, the user's decision: "Allow Site Admin to audit own election and do all
+  election steps with a warning and a audit trail warning that auditing own election is not recommended... but allow
+  it to proceed so Site Admin can do everything pertaining to an election")*. A Site Admin may also approve a request
+  they made themselves, after a warning, and the ledger, the election's public record and every results check say so
+  (§10.2). **One Site Admin can therefore run and certify an election alone**, with no independent check, and the
+  public record shows that they did (§2). Nobody else may: every other role, and a Site Admin acting as a test persona,
+  keeps the two-person rule.
 - **Who is told, and who can be given work.** Notices about a role's work (a new application or a reported message for
   Membership Admins, a conversation nobody has taken) go to the people granted the role, not to every Site Admin. A
   Site Admin can be given a membership conversation or a social calendar item, and is told once it is theirs
@@ -4058,8 +4088,9 @@ site admin to have 3 roles and the auditor role", three besides Site Admin, in a
 hold **Site Admin and three more roles** (`SITE_ADMIN_MAX_ROLES`, four in all), and **may be an Auditor too**, with
 Election Admin or Membership Admin beside it if granted. This gives up, for that person, the separation the two rules
 keep for everyone else: one Site Admin can run the membership, run elections, change roles and audit. What still
-holds: every two-person action needs two different people (`checkCanApprove`, "a different person"), so such a person
-never approves their own request; nobody changes their own roles; and every grant and revocation is ledgered
+holds: every two-person action needs two different people (`checkCanApprove`, "a different person"), but for a Site
+Admin, who since 2026-12-08 may approve their own request after a warning, marked in the ledger and on the public record
+(§10.2); nobody changes their own roles; and every grant and revocation is ledgered
 (`role.granted`, `role.revoked`, with who did it). Making a Site Admin an Auditor, ending that, and making an
 Auditor a Site Admin are for **System Admins only** (403 for a Site Admin, `changesAuditingSiteAdmin`; my reading of
 "can be revoked by the system admin"), so Site Admins do not make one another the auditors of their own work. A
@@ -4109,8 +4140,8 @@ navigation settings show (§10.5); the API decides what each role may do.
 decidedBy, decidedAt, reason, expiresAt}`.
 
 - Approver ≠ requester (by `accountId`), holds `approverRole` at decision time, signed in with MFA within 15 minutes.
-  A Site Admin acts as every role but System Admin (§10.1), so both requests these actions and decides them, never
-  one they requested themselves (*added 2026-11-15*).
+  A Site Admin acts as every role but System Admin (§10.1), so both requests these actions and decides them (*added
+  2026-11-15*), their own included after a warning (*added 2026-12-08*; below).
 - The account an action affects (`subject`, when it is an account) may be neither requester nor approver.
 - The approver approves `payloadHash`; approval executes immediately (status `executed`), re-checking every
   precondition and acting on exactly that payload. Statuses: `pending` → `executed` | `rejected`.
@@ -4127,7 +4158,7 @@ decidedBy, decidedAt, reason, expiresAt}`.
   action and subject can be waiting for a decision at a time. For election actions the approver must not be a candidate in that
   election.
 
-In the table, a Site Admin counts as each requester and as the approver, never both for one request.
+In the table, a Site Admin counts as each requester and as the approver, and may be both for one request (below).
 
 | Action | Requested by | Approved by |
 |---|---|---|
@@ -4137,6 +4168,46 @@ In the table, a Site Admin counts as each requester and as the approver, never b
 | `election.cancel` (Scheduled/Open) | Election Admin | Auditor |
 | `position.modify` (ending a term; §6.4) | Membership or Election Admin | Auditor |
 | `position.appoint` (a term by appointment; §6.4) | Membership or Election Admin | Auditor |
+
+**A Site Admin deciding their own request** *(added 2026-12-08, the user's decision, §10.1)*. The one exception to
+"approver ≠ requester", for all six actions above:
+- **Who.** `decidesOwnRequests` in `ustp-domain`: an account that holds Site Admin, acting as itself. Acting as a
+  test persona (§10.4) never decides its own request, the Test Site Admin included, whoever acts as it (403, "the
+  approver must be a different person than the requester: a test persona never decides its own request"), so a
+  System Admin cannot reach the exception through the Test Site Admin, and rehearsing with personas keeps two of them.
+  Every other role, alone or combined, is refused as before (403, "the approver must be a different person than the
+  requester").
+- **What still holds.** Everything else in `checkCanApprove`: the approver role (a Site Admin acts as an Auditor),
+  never a request about their own account (and `checkCanRequest` refuses requesting one), two-step verification, a
+  sign-in within 15 minutes, the 7-day expiry, and for election actions never a candidate in that election.
+- **The warning.** Approving one's own request is refused (409, problem type `/problems/own-request-unconfirmed`)
+  with the warning as its detail until the decision says `confirmOwnRequest: true`
+  (`checkOwnRequestConfirmed`). The warning (`selfApprovalWarning`): "You requested this yourself. Auditing your own
+  election is not recommended: an independent Auditor should approve it. If you approve anyway, the audit ledger and
+  the public record show that you approved your own request, as a Site Admin." ("Approving your own request" for the
+  two office actions.) The web app shows it first as a dialog, "Approve your own request?", whose safe button is
+  Cancel and whose other is "Approve anyway", and only then asks for the reason. Rejecting one's own request, which
+  takes it back, needs no warning, and is marked like an approval.
+- **The trail.** In the decision's transaction: `approval.decided` and every effect entry carry the `selfApproval`
+  mark (§8.2); the request record gets `decidedByRequester: true`; and for the four election actions the election
+  record adds `selfApprovals: [{ action, approvalId, ledgerSeq, approvedAt }]` (`ledgerSeq` the effect entry's),
+  published in the election's public record because the public entries do not name the requester.
+- **Where it shows.** Admin › Approvals highlights one's own requests with a note, and lists the last 100
+  self-approved under "Approved by the person who requested them" (`GET /v1/admin/approvals/self-approved`, the roles
+  that see requests); the election editor's "Where this election is" card has a warning banner and a line on each step
+  approved so; Admin › Audit ledger has a banner and marks those entries "self-approved"; the public results page's
+  certified banner says "by the Site Admin who requested it, without an independent Auditor", a printable warning
+  banner names the steps, and "How these results were checked" shows their steps with a warning icon and text (§9);
+  `ustp-verify` and the MCP server's `get_audit_report` report a `[WARN]` finding for each and end "VERIFIED WITH
+  WARNINGS" (§16), and `get_election_status` and `get_results` give `selfApprovals` (§3.4); the home page's approvals
+  card counts one's own ("N requests waiting for your decision (K your own)").
+- **Checked both ways.** A warning is never a failure, but the record and the ledger must agree: a marked public entry
+  the record does not list, or a listed step whose entry is not marked, fails `ustp-verify` and `checkResults`.
+- **What else could stop one Site Admin running an election alone**, left as it was (the user was asked before any of
+  it changes): a candidate in an election may not administer it, nor add themselves as a candidate (Q12); a request
+  about one's own account (appointing oneself to an office); two-step verification and a sign-in within 15 minutes
+  for each decision; a rehearsal roll of test voters only in testing mode (§10.4); deleting test voters, for System
+  Admins only (§10.4).
 
 Defining or changing an office is no longer two-person: one Membership or Election Admin does it at once (§6.4).
 Deleting a cancelled election nobody voted in is one Election Admin's action too, like cancelling a draft (§6.1).
@@ -5159,13 +5230,16 @@ page.
   and last the voting home as members see it. Its Elections step points to the Site Admin walkthrough rather than
   repeat it. It is shown, like that one, only to a Site Admin, as a tab of the Guide page, which links to it in its
   opening paragraph (`/guide?tour=site_admin_site`).
-- **Testing alone** *(added 2026-11-15)*. Nobody decides their own requests (§10.2), so someone rehearsing an election
-  by themselves on a test deployment must be a second person at each step that waits on an approval: the voter roll,
-  Admin › Approvals, scheduling, cancelling and certification in the Election Admin's and the Site Admin's walkthroughs.
-  Each of those steps has a "Testing alone?" box saying when to switch the tab to the Test Auditor, what to press as
-  it and how to switch back: a Site Admin, who makes the requests as themselves, presses "Act as" beside Test Auditor
-  in Admin › Testing, approves the request in Admin › Approvals and presses "Stop acting" in the testing bar; someone
-  acting as the Test Election Admin uses the bar's "Switch persona" both ways. A persona has no login, so when the
+- **Testing alone** *(added 2026-11-15; changed 2026-12-08)*. **A Site Admin** following the Site Admin walkthrough
+  approves their own requests as themselves (§10.2): each step that waits on an approval (the voter roll, Admin ›
+  Approvals, scheduling, cancelling and certification) says to press "Approve", read "Approve your own request?" and
+  press "Approve anyway", that an Auditor or another Site Admin approving it is better, and that the audit ledger, the
+  election's "Where this election is" card and its public results will show it; no Test Auditor. Its rehearsal box
+  keeps only voting as the Test Voters. **Someone else** rehearsing alone must still be a second person, since nobody
+  else decides their own requests and a persona never does: the same steps of the Election Admin's walkthrough have a
+  "Testing alone?" box saying when to switch the tab to the Test Auditor, what to press as it and how to switch back
+  (the testing bar's "Switch persona" both ways, acting as the Test Election Admin), and that a Site Admin following it
+  as themselves may approve their own instead. A persona has no login, so when the
   approval needs a fresh sign-in (§10.2: one in the last 15 minutes) the box says that "Confirm it is you" asks for
   their own password or Google sign-in, and their authenticator code. The same tab keeps its walkthrough, so
   its panel's Open button brings them back to the election, which the editor then loads afresh. The box also says how
@@ -5190,9 +5264,10 @@ page.
   between “ and ”; a unit test checks every quoted label is still in the web app's source (the "Testing alone?" boxes'
   among them), every step's page is a route, every admin section one its role is shown by default, the every-section
   walkthrough has exactly one step for each section a Site Admin is shown by default, in the side menu's order (a Site Admin's
-  as the console works them out, from every other role but System Admin), and that every step waiting on an approval
-  in the Election Admin's and the Site Admin's walkthroughs says when to act as the Test Auditor and how to switch
-  back, so a renamed button or moved page fails the build until the Guide follows it.
+  as the console works them out, from every other role but System Admin), that every step waiting on an approval
+  in the Election Admin's walkthrough says when to act as the Test Auditor and how to switch back, and that the Site
+  Admin's say to approve their own with "Approve anyway" and send nobody to the Test Auditor, so a renamed button or
+  moved page fails the build until the Guide follows it.
 
 ### 10.12 Email setup check *(added 2026-11-03)*
 
@@ -6520,7 +6595,8 @@ every 15 seconds in place of Cloud Scheduler.
   about it, its sealed blocks against their summaries and ledger entries, and sealed ballots ≤ roll; a receipt with
   `checkReceiptPart`; and published results with `checkResults` (full re-tally). Every later check trusts only the
   ledger blocks the ledger check verified. Exit code 1 on any failure; steps the next tick will complete are reported
-  as waiting, not failed. See [`packages/verify/README.md`](../packages/verify/README.md).
+  as waiting, not failed; a step approved by the Site Admin who requested it (§10.2) is a warning (`[WARN]`, "VERIFIED
+  WITH WARNINGS"), never a failure, unless the ledger and the record disagree about it. See [`packages/verify/README.md`](../packages/verify/README.md).
 - **Claude checks:** unit tests send each check's request to a fake Messages API (`testing/fake-anthropic.ts`) and
   check the prompt blocks, cache breakpoints, adaptive thinking, fallbacks and the tidying of findings; emulator
   integration tests drive each through its deterministic stand-in, including the consistency check's one run per

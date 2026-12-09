@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { blockHash, blockSigningInput, GENESIS_HASH, verifyEcdsaP256 } from 'ustp-audit';
-import type { AnchorRecord, LedgerBlockRecord, LedgerEntry, LedgerVerification, SigningKeyRecord } from 'ustp-domain';
+import {
+  SELF_APPROVAL_PUBLIC_WARNING,
+  selfApprovalOf,
+  type AnchorRecord,
+  type LedgerBlockRecord,
+  type LedgerEntry,
+  type LedgerVerification,
+  type SigningKeyRecord,
+} from 'ustp-domain';
 import { api } from '../../api.js';
 import { attempt } from '../../dialogs.js';
 
@@ -74,6 +82,10 @@ async function checkBlocks(ordered: readonly LedgerBlockRecord[], keys: readonly
 }
 
 const allBlocksOk = () => blocks.value.every((b) => blockChecks.value[b.index] === 'ok');
+
+/** Entries recording a Site Admin approving their own request (design §10.2), highlighted in the table. */
+const selfApproved = (e: LedgerEntry) => selfApprovalOf(e.payload) !== null;
+const selfApprovedShown = computed(() => entries.value.filter(selfApproved).map((e) => e.seq));
 
 async function verify() {
   verifying.value = true;
@@ -163,6 +175,15 @@ onMounted(() => Promise.all([load(), loadBlocks()]));
       <q-card-section v-else class="text-grey-7">No blocks yet.</q-card-section>
     </q-card>
 
+    <q-banner v-if="selfApprovedShown.length" class="bg-orange-2 text-black" rounded role="note">
+      <template #avatar><q-icon name="warning" color="deep-orange-10" aria-hidden="true" /></template>
+      <div class="text-weight-medium">
+        {{ selfApprovedShown.length === 1 ? 'Entry' : 'Entries' }} {{ selfApprovedShown.join(', ') }}
+        {{ selfApprovedShown.length === 1 ? 'records' : 'record' }} a Site Admin approving their own request
+      </div>
+      <div class="text-body2">{{ SELF_APPROVAL_PUBLIC_WARNING }} They are marked “self-approved” below.</div>
+    </q-banner>
+
     <q-markup-table flat bordered dense>
       <caption class="sr-only">Ledger entries</caption>
       <thead>
@@ -177,10 +198,16 @@ onMounted(() => Promise.all([load(), loadBlocks()]));
         </tr>
       </thead>
       <tbody>
-        <tr v-for="e in entries" :key="e.seq">
+        <tr v-for="e in entries" :key="e.seq" :class="{ 'bg-orange-1': selfApproved(e) }">
           <td>{{ e.seq }}</td>
           <td>{{ new Date(e.at).toLocaleString() }}</td>
-          <td>{{ e.type }}</td>
+          <td>
+            {{ e.type }}
+            <q-badge v-if="selfApproved(e)" color="warning" text-color="black" class="q-ml-xs">
+              <q-icon name="warning" size="12px" class="q-mr-xs" aria-hidden="true" />self-approved
+              <span class="sr-only">: a Site Admin approved their own request</span>
+            </q-badge>
+          </td>
           <td><code>{{ e.actor.slice(0, 13) }}</code></td>
           <td><code>{{ e.subject?.slice(0, 13) ?? '' }}</code></td>
           <td style="max-width: 320px; white-space: normal; overflow-wrap: anywhere">

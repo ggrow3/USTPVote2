@@ -5,6 +5,9 @@ import {
   isRehearsalRoll,
   rollSigningInput,
   sealedBlockProblems,
+  SELF_APPROVAL_PUBLIC_WARNING,
+  selfApprovalProblems,
+  selfApprovedStepsText,
   type ElectionDefinition,
   type ElectionState,
   type LedgerBlockRecord,
@@ -16,7 +19,7 @@ import {
   type SealedBlockRecord,
   type SigningKeyRecord,
 } from 'ustp-domain';
-import { fail, info, pass, pending, problemsFinding, type Finding } from './report.js';
+import { fail, info, pass, pending, problemsFinding, warn, type Finding } from './report.js';
 import { attempt, count } from './util.js';
 
 /**
@@ -61,6 +64,7 @@ export async function checkElection(e: ElectionEvidence): Promise<Finding[]> {
     historyFinding(e.record, mine, notBlockedYet),
     ...(await rollFindings(e, mine, notBlockedYet)),
     summaryFinding(e, mine),
+    ...selfApprovalFinding(e, mine),
     ...kAnonymityFinding(e.record),
     countFinding(e.record),
     contentFinding(e),
@@ -285,6 +289,21 @@ export function summaryFinding(e: ElectionEvidence, mine: readonly LedgerEntry[]
   const checked = summaries.length - waiting.length;
   if (waiting.length) return pending(label, `${checked} match; blocks ${waiting.join(', ')} are not in a verified ledger block yet`);
   return pass(label, `${count(summaries.length, 'block')}, ledger ${summaries.length === 1 ? 'entry' : 'entries'} ${summaries.map((s) => s.ledgerSeq).join(', ')}`);
+}
+
+/**
+ * Steps a Site Admin approved on their own request (design §10.2): the record's list must match the ledger both ways,
+ * so neither can hide one (a failure if not); when it does, they are a warning, not a failure. Nothing when there are
+ * none.
+ */
+export function selfApprovalFinding(e: ElectionEvidence, mine: readonly LedgerEntry[]): Finding[] {
+  const listed = e.record.election.selfApprovals ?? [];
+  const { problems, pending: waiting } = selfApprovalProblems(e.record.election.electionId, listed, mine, e.lastBlock?.lastSeq ?? 0);
+  if (!listed.length && !problems.length) return [];
+  const label = `Approved by the person who requested it, a Site Admin: ${selfApprovedStepsText(listed) || 'none listed'}`;
+  if (problems.length) return [problemsFinding(`${label}; the election record and the ledger agree`, problems)];
+  if (waiting.length) return [pending(label, `entries ${waiting.join(', ')} are not in a verified ledger block yet\n${SELF_APPROVAL_PUBLIC_WARNING}`)];
+  return [warn(label, `the election record and its ledger entries agree\n${SELF_APPROVAL_PUBLIC_WARNING}`)];
 }
 
 /** Secret ballots: every block holds at least k ballots, unless turnout itself was below k (design §7.2). */

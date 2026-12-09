@@ -62,6 +62,21 @@ export interface ElectionRecord {
    * is scheduled, open or closed, that version stays current. Absent on elections scheduled before amendments.
    */
   readonly amendsBylaws?: BylawsBase | null;
+  /**
+   * Steps of this election that a Site Admin approved on their own request (design §10.2), in the order they were
+   * approved, each with the public ledger entry that records it, marked `selfApproval`. Shown as a warning wherever the
+   * election is; ustp-verify checks the list against the ledger. Absent while there are none.
+   */
+  readonly selfApprovals?: readonly ElectionSelfApproval[];
+}
+
+/** A step of an election its own requester approved, a Site Admin (design §10.2). */
+export interface ElectionSelfApproval {
+  readonly action: 'roll.approve' | 'election.schedule' | 'election.cancel' | 'election.certify';
+  readonly approvalId: string;
+  /** The `roll.approved`, `election.scheduled`, `election.cancelled` or `results.certified` entry. */
+  readonly ledgerSeq: number;
+  readonly approvedAt: string;
 }
 
 /** A published bylaws version, by name and the hash of its text. */

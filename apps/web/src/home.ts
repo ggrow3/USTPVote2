@@ -220,12 +220,23 @@ export function electionsStatus(elections: readonly ElectionRecord[]): string {
 
 /**
  * Two-person requests this person could decide: a role they act with approves it (a Site Admin acts as an Auditor,
- * design §10.1), and it is neither theirs nor about them.
+ * design §10.1), it is not about them, and it is not theirs, unless they are a Site Admin on their own sign-in, who may
+ * decide their own after a warning (§10.2; `persona`: acting as a test persona, which never does).
  */
-export function approvalsStatus(requests: readonly ApprovalRequestRecord[], accountId: string | undefined, roles: readonly Role[]): string {
+export function approvalsStatus(
+  requests: readonly ApprovalRequestRecord[],
+  accountId: string | undefined,
+  roles: readonly Role[],
+  persona = false,
+): string {
   const acting = effectiveRoles(roles);
-  const mine = requests.filter((r) => acting.includes(r.approverRole) && r.requestedBy !== accountId && r.subject !== accountId);
-  return mine.length ? `${count(mine.length, 'request')} waiting for your decision` : 'Nothing waiting for your decision.';
+  const decidesOwn = roles.includes('site_admin') && !persona;
+  const mine = requests.filter(
+    (r) => acting.includes(r.approverRole) && (r.requestedBy !== accountId || decidesOwn) && r.subject !== accountId,
+  );
+  const own = mine.filter((r) => r.requestedBy === accountId).length;
+  if (!mine.length) return 'Nothing waiting for your decision.';
+  return `${count(mine.length, 'request')} waiting for your decision${own ? ` (${own} your own)` : ''}`;
 }
 
 /** Applications or photos waiting for a Membership Admin, from a list the API cuts off at `limit`. */

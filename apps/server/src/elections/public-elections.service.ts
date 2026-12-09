@@ -126,6 +126,8 @@ export class PublicElectionsService {
         certifiedAt: e.certifiedAt ?? null,
         poolKeyDestroyedAt: e.poolKeyDestroyedAt ?? null,
         cancelledAt: e.cancelledAt,
+        // Steps a Site Admin approved on their own request (design §10.2): public, so nobody has to dig for them.
+        ...(e.selfApprovals?.length ? { selfApprovals: e.selfApprovals } : {}),
       },
       definition,
       roll: roll
