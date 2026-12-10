@@ -12,6 +12,7 @@ import {
 } from 'ustp-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ElectionReader } from './elections/election-reader.js';
+import { ResultsPreviews } from './elections/results-preview.js';
 import { minutes } from './testing/elections.js';
 import { resetEmulators, TestApi, TestWorker, type User } from './testing/emulator.js';
 
@@ -198,6 +199,11 @@ describe('a Site Admin approving their own request', () => {
       ['roll.approve', true],
     ]);
     expect((await api.call('GET', '/v1/admin/approvals/self-approved', voters[0])).status).toBe(403);
+
+    // A shared link to the results says so too, on its card and in its description.
+    const preview = await api.app.get(ResultsPreviews).preview({ id: electionId });
+    expect(preview?.card?.kicker).toBe('Election results · Certified without an Auditor');
+    expect(preview?.description).toMatch(/certified by the Site Admin who requested it, without an independent Auditor: .* Earlier steps were approved the same way.$/);
   });
 
   it('cancels a scheduled election alone, and rejects their own request without the warning', async () => {
