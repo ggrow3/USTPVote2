@@ -141,7 +141,13 @@ describe('a Site Admin approving their own request', () => {
     expect((await decide(site, certify.body.id)).body.detail).toMatch(/You requested this yourself/);
     expect((await decide(site, certify.body.id, { confirm: true })).body.status).toBe('executed');
     expect(((await api.call('GET', url, site)).body.election as ElectionRecord).state).toBe('certified');
+    // Until the worker seals its ledger block the certification entry is not public: a 404 that no cache may keep, or
+    // a verifier goes on finding it missing after it is sealed (as dev's CDN did for ten minutes).
+    const certifiedSeq = (await api.call('GET', `/v1/public/elections/${electionId}/results`)).body.certifiedLedgerSeq as number;
+    const unsealed = await api.app.inject({ method: 'GET', url: `/v1/public/ledger/entries/${certifiedSeq}` });
+    expect([unsealed.statusCode, unsealed.headers['cache-control']]).toEqual([404, 'no-store']);
     await worker.tick(); // destroys the pool key and seals the ledger block holding the certification
+    expect((await api.call('GET', `/v1/public/ledger/entries/${certifiedSeq}`)).status).toBe(200);
 
     // The ledger: every decision and every effect says the approver requested it and was a Site Admin.
     const decided = await entries('approval.decided');

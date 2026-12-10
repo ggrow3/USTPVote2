@@ -6256,7 +6256,11 @@ Admin (§10.1, *added 2026-11-15*), deciding an approval request among them (§1
 | `POST /testing/personas/delete` | System Admin, testing mode only (404 otherwise) | delete test voters `{ voters }` at once, whatever elections hold them, their election records kept; answers the personas that remain (200; 403 to re-authenticate first, 404 naming any ID that is not a test voter; §10.4) |
 | `POST /testing/demo-elections` | System or Site Admin, with the second factor their admin routes need (§4), as themselves, testing mode only (404 otherwise, whatever the body) | make up a demo election at random and schedule it as a rehearsal, built by the Test Election Admin and approved by the Test Auditor; the scheduled election and its seed (201; 403 to re-authenticate first; §10.4) |
 
-Errors use RFC 9457 problem details. Request bodies are validated against schemas shared with the web app.
+Errors use RFC 9457 problem details, sent `Cache-Control: no-store`: an error is often only for now (a ledger entry
+not in a block yet, results not yet published), and without a header of the api's own the hosting front end gave 404s
+`max-age=600`, so its CDN answered 404 for ten minutes after the thing existed (found 2026-12-09, when `ustp-verify`
+reported a just-sealed certification entry missing). Request bodies are validated against schemas shared with the web
+app.
 
 ## 13. Worker tasks
 

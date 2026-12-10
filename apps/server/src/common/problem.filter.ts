@@ -41,6 +41,9 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       ...(detail !== undefined && { detail }),
       ...(errors !== undefined && { errors }),
     };
-    void reply.status(status).header('content-type', 'application/problem+json').send(problem);
+    // Never kept by a cache: an error is often only for now (a ledger entry not in a block yet, results not yet
+    // published), and with no header of ours the front end gave 404s `max-age=600`, so the CDN went on answering 404
+    // for ten minutes after the thing existed, and a verifier reported a ledger entry missing.
+    void reply.status(status).header('content-type', 'application/problem+json').header('cache-control', 'no-store').send(problem);
   }
 }
